@@ -178,7 +178,7 @@ class MarsSettlementManager:
                         "WaitStableNode_ForOverride": {"pre_wait_freezes": {"time": 100}}
                     },
                 )
-                if death:
+                if death.hit:
                     logger.info("可以出图了")
                     context.run_task("Fight_FindLeaveText")
                     time.sleep(3)
