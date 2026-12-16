@@ -1074,7 +1074,7 @@
     },
     "Mars_Used_Earthgate_Setting": {
         "recognition": "OCR",
-        "expected": "89"
+        "expected": "0"
     },
     "Mars_Target_Earthgate_Setting": {
         "recognition": "OCR",
