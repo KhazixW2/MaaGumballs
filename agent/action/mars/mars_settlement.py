@@ -66,6 +66,7 @@ class MarsSettlementManager:
                 fightUtils.title_learn_branch("时光", 5, "攻击强化", 3, context)
                 fightUtils.title_learn_branch("时光", 5, "魔力强化", 3, context)
                 fightUtils.title_learn_branch("时光", 5, "生命强化", 3, context)
+                context.run_task("Fight_ReturnMainWindow")
                 
             # 压血相关
             # 先关闭魔法助手
