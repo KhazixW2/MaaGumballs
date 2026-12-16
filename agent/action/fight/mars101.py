@@ -110,6 +110,10 @@ class Mars101(CustomAction):
                 context.run_task("Mars_Director_ATK_Confirm")
             context.run_task("Fight_ReturnMainWindow")
 
+        if self.used_earthgate_para:
+            self.useEarthGate = self.used_earthgate_para
+            logger.info(f"已初始化大地使用数量：{self.useEarthGate}")
+
         self.hp_manager = MarsHPManager(self)
         self.boss_handler = MarsBossHandler(self)
         self.title_manager = MarsTitleManager(self)
@@ -566,6 +570,11 @@ class Mars101(CustomAction):
                 "param"
             ]["expected"][0]
         )
+        self.used_earthgate_para = int(
+                    context.get_node_data("Mars_Used_Earthgate_Setting")["recognition"][
+                        "param"
+                    ]["expected"][0]
+                )
         self.target_magicgumball_para = str(
             context.get_node_data("select_InputBox_Text2")["action"]["param"][
                 "input_text"
@@ -581,6 +590,11 @@ class Mars101(CustomAction):
                 "param"
             ]["expected"][0]
         ).lower() == "true"
+        self.time_title_para = (
+                    context.get_node_data("Mars_Time_Title_Setting")["recognition"][
+                        "param"
+                    ]["expected"][0]
+                ).lower() == "true"
         self.manual_leave_para = context.get_node_data("Fight_ManualLeave")[
             "recognition"
         ]["param"]["expected"][0]
