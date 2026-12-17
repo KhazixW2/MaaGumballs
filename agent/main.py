@@ -365,6 +365,13 @@ def agent(is_dev_mode=False):
         from maa.agent.agent_server import AgentServer
         from maa.toolkit import Toolkit
 
+        # Android bundle: opencv-python 没有 cp313 的平台轮子，用 numpy 垫片顶上；
+        # 桌面端不把它放进 sys.path，继续用已安装的 cv2。
+        if os.environ.get("MAAFW_BINARY_PATH"):
+            android_shim = os.path.join(current_script_dir, "android_shim")
+            if android_shim not in sys.path:
+                sys.path.insert(0, android_shim)
+
         import agent_allfile
 
         Toolkit.init_option("./")

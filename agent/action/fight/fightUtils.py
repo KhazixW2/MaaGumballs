@@ -3,6 +3,7 @@ from utils import logger, send_message
 from plyer import notification
 
 import math
+import os
 import re
 import time
 from functools import wraps
@@ -35,8 +36,9 @@ EquipmentType: dict = {
 
 
 def send_alert(title, message, context=None):
-    # MaaFwApp/Android：用 MaaFramework 的 focus 消息发系统通知（Notify_User 节点声明 display: notification）
-    if context is not None:
+    # MaaFwApp/Android（MAAFW_BINARY_PATH 环境变量）：用 MaaFramework 的 focus 消息发系统通知
+    # （Notify_User 节点声明 display: notification）；桌面端继续走系统通知库，不受影响。
+    if context is not None and os.environ.get("MAAFW_BINARY_PATH"):
         try:
             content = f"{title}：{message}" if title else str(message)
             context.run_task(
@@ -738,7 +740,11 @@ def handle_reconnect(context: Context) -> bool:
         return False
     if detail is not None and detail.hit:
         logger.info("检测到网络断线弹窗，点击重新连接")
-        context.run_task("Reconnect")
+        try:
+            context.run_task("Reconnect")
+        except Exception as e:
+            logger.warning(f"点击重新连接失败: {e}")
+            return False
         time.sleep(1)
         return True
     return False
