@@ -1,0 +1,1106 @@
+--- a/app/src/main/java/com/aliothmoon/maafw/runner/GameFpsAdvisor.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/runner/GameFpsAdvisor.kt
+@@ -1,4 +1,4 @@
+-package com.aliothmoon.maafw.runner
++﻿package com.aliothmoon.maafw.runner
+ 
+ import kotlin.math.ceil
+ 
+@@ -61,7 +61,7 @@
+         const val DEFAULT_WINDOW_SIZE = 15
+         const val DEFAULT_MIN_FRACTION = 0.8f
+         const val DEFAULT_MAX_IDLE_STREAK = 3
+-        const val LOW_FPS = 30f
+-        const val DEGRADED_FPS = 50f
++        const val LOW_FPS = 15f
++        const val DEGRADED_FPS = 25f
+     }
+ }
+--- a/app/src/main/java/com/aliothmoon/maafw/runner/RunLogRecorder.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/runner/RunLogRecorder.kt
+@@ -58,6 +58,8 @@
+ 
+     private val _lastFocus = MutableStateFlow<String?>(null)
+     private val _lastPipelineNode = MutableStateFlow<String?>(null)
++    /** focus 归属的节点名：它自己的 PipelineNode 回调不该把刚弹出的提示顶掉，之后别的节点才顶 */
++    private var lastFocusNode: String? = null
+     private val _liveUpdateStatus = MutableStateFlow<String?>(null)
+     val liveUpdateStatus: StateFlow<String?> = _liveUpdateStatus.asStateFlow()
+ 
+@@ -257,11 +259,17 @@
+                 // Progress 行就是 contentText 的 done/total · label，再当 status 会叠一遍
+                 _lastPipelineNode.value = null
+                 _lastFocus.value = null
++                lastFocusNode = null
+                 _liveUpdateStatus.value = null
+             }
+             is RunnerEvent.Callback -> {
+                 PipelineNodeStatus.nameOf(event.message, event.details)?.let {
+                     _lastPipelineNode.value = it
++                    // focus 只在它自己那条节点上有效：之后换成别的 pipeline 节点就把提示退掉
++                    if (_lastFocus.value != null && it != lastFocusNode) {
++                        _lastFocus.value = null
++                        lastFocusNode = null
++                    }
+                     refreshLiveStatus()
+                 }
+             }
+@@ -271,6 +279,7 @@
+                     ?.trim()
+                     ?.let {
+                         _lastFocus.value = it
++                        lastFocusNode = event.focus.placeholders["name"]
+                         refreshLiveStatus()
+                     }
+             }
+@@ -350,6 +359,7 @@
+     private fun resetLiveStatus() {
+         _lastUserFacing.value = null
+         _lastFocus.value = null
++        lastFocusNode = null
+         _lastPipelineNode.value = null
+         _liveUpdateStatus.value = null
+     }
+--- a/app/src/main/java/com/aliothmoon/maafw/service/AccessibilityTextWriter.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/service/AccessibilityTextWriter.kt
+@@ -7,22 +7,86 @@
+ import android.view.accessibility.AccessibilityNodeInfo
+ import android.view.accessibility.AccessibilityWindowInfo
+ import com.aliothmoon.maafw.constant.TextInputResult
++import timber.log.Timber
+ 
+ /** ACTION_SET_TEXT 只对标准可编辑控件有效，自绘输入框写不进去 */
+ internal object AccessibilityTextWriter {
+ 
++    /** 输入框刚点开时节点可能还没就绪，或者焦点落在别的窗口上：重试几次再放弃 */
++    private const val MAX_ATTEMPTS = 3
++    private const val RETRY_DELAY_MS = 250L
++    /** 兜底扫描窗口树的上限，防止异常树结构把线程拖死 */
++    private const val MAX_SCAN_NODES = 600
++
+     fun write(service: AccessibilityService, displayId: Int, targetPackage: String, text: String): Int {
++        var lastResult = TextInputResult.NO_FOCUSED_INPUT
++        for (attempt in 0 until MAX_ATTEMPTS) {
++            val result = writeOnce(service, displayId, targetPackage, text)
++            if (result == TextInputResult.OK) return result
++            lastResult = result
++            // 这几类的结论重试没意义：不支持该屏
++            if (result == TextInputResult.UNSUPPORTED_DISPLAY) return result
++            if (attempt != MAX_ATTEMPTS - 1) Thread.sleep(RETRY_DELAY_MS)
++        }
++        return lastResult
++    }
++
++    private fun writeOnce(service: AccessibilityService, displayId: Int, targetPackage: String, text: String): Int {
+         val windows = windowsOn(service, displayId) ?: return TextInputResult.UNSUPPORTED_DISPLAY
+-        // 弹出的输入框可能在另一个 Dialog 窗口里，不能只查焦点窗口
+-        val node = windows.sortedByDescending { it.isFocused }
+-            .firstNotNullOfOrNull { window ->
+-                window.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
++        val ordered = windows.sortedByDescending { it.isFocused }
++
++        // 1) 焦点节点优先
++        val focused = ordered.flatMap { window ->
++            val root = window.root ?: return@flatMap emptyList()
++            listOfNotNull(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable })
++        }
++        var lastResult = TextInputResult.NO_FOCUSED_INPUT
++        var foreignSeen = false
++        for (node in focused) {
++            val pkg = node.packageName?.toString().orEmpty()
++            if (targetPackage.isNotEmpty() && pkg != targetPackage) {
++                foreignSeen = true
++                continue
+             }
+-            ?: return TextInputResult.NO_FOCUSED_INPUT
+-        if (targetPackage.isNotEmpty() && node.packageName?.toString() != targetPackage) {
+-            return TextInputResult.FOREIGN_PACKAGE
++            val result = trySetText(node, text)
++            Timber.i(
++                "AccessibilityTextWriter: focused pkg=%s cls=%s visible=%s hint=%s result=%d",
++                pkg, node.className, node.isVisibleToUser, node.isShowingHintText, result,
++            )
++            if (result == TextInputResult.OK) return result
++            lastResult = result
+         }
+ 
++        // 2) 焦点可能还挂在旧弹窗的输入框上：扫一遍窗口树里其它可见可编辑节点
++        var scanned = 0
++        for (window in ordered) {
++            val root = window.root ?: continue
++            val stack = ArrayDeque<AccessibilityNodeInfo>()
++            stack.add(root)
++            while (stack.isNotEmpty() && scanned < MAX_SCAN_NODES) {
++                val node = stack.removeLast()
++                scanned++
++                if (node.isEditable && node.isVisibleToUser) {
++                    val pkg = node.packageName?.toString().orEmpty()
++                    if (targetPackage.isEmpty() || pkg == targetPackage) {
++                        val result = trySetText(node, text)
++                        Timber.i(
++                            "AccessibilityTextWriter: scanned pkg=%s cls=%s focused=%s result=%d",
++                            pkg, node.className, node.isFocused, result,
++                        )
++                        if (result == TextInputResult.OK) return result
++                        lastResult = result
++                    }
++                }
++                for (i in 0 until node.childCount) node.getChild(i)?.let { stack.add(it) }
++            }
++        }
++
++        if (lastResult == TextInputResult.NO_FOCUSED_INPUT && foreignSeen) return TextInputResult.FOREIGN_PACKAGE
++        return lastResult
++    }
++
++    private fun trySetText(node: AccessibilityNodeInfo, text: String): Int {
+         // 密码框读不到原文，显示提示文字时 text 是那段提示，两种都当空框处理
+         val current = if (node.isPassword || node.isShowingHintText) "" else node.text?.toString().orEmpty()
+         val (merged, cursor) = mergeAtSelection(current, node.textSelectionStart, node.textSelectionEnd, text)
+--- a/app/src/main/java/com/aliothmoon/maafw/settings/AppSettings.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/settings/AppSettings.kt
+@@ -25,6 +25,10 @@
+     @PrefKey(default = "false")
+     val skipShizukuCheck: String = "false",
+ 
++    /** 首次启动的「使用声明 / 教程」弹窗：勾了不再显示并关闭后为 true */
++    @PrefKey(default = "false")
++    val onboardingDismissed: String = "false",
++
+     /** Shizuku 管理器的包名；有 ROM 内置了自己的分发，允许指到别处 */
+     @PrefKey(default = ShizukuInstallHelper.SHIZUKU_PACKAGE)
+     val shizukuLaunchPackage: String = ShizukuInstallHelper.SHIZUKU_PACKAGE,
+--- a/app/src/main/java/com/aliothmoon/maafw/settings/AppSettingsManager.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/settings/AppSettingsManager.kt
+@@ -124,6 +124,9 @@
+     private val _skipShizukuCheck = MutableStateFlow(defaults.skipShizukuCheck.toBoolean())
+     val skipShizukuCheck: StateFlow<Boolean> = _skipShizukuCheck.asStateFlow()
+ 
++    private val _onboardingDismissed = MutableStateFlow(defaults.onboardingDismissed.toBoolean())
++    val onboardingDismissed: StateFlow<Boolean> = _onboardingDismissed.asStateFlow()
++
+     private val _shizukuLaunchPackage = MutableStateFlow(defaults.shizukuLaunchPackage)
+     val shizukuLaunchPackage: StateFlow<String> = _shizukuLaunchPackage.asStateFlow()
+ 
+@@ -222,6 +225,7 @@
+             settings.collect { s ->
+                 _startupBackend.value = parseBackend(s.startupBackend)
+                 _skipShizukuCheck.value = s.skipShizukuCheck.toBoolean()
++                _onboardingDismissed.value = s.onboardingDismissed.toBoolean()
+                 _shizukuLaunchPackage.value = s.shizukuLaunchPackage
+                 _shizukuShortcutEnabled.value = s.shizukuShortcutEnabled.toBoolean()
+                 _runMode.value = parseRunMode(s.runMode)
+@@ -264,6 +268,10 @@
+         context.dataStore.edit { it[skipShizukuCheck] = skip.toString() }
+     }
+ 
++    suspend fun setOnboardingDismissed(dismissed: Boolean) = with(AppSettingsSchema) {
++        context.dataStore.edit { it[onboardingDismissed] = dismissed.toString() }
++    }
++
+     suspend fun setShizukuLaunchPackage(packageName: String) = with(AppSettingsSchema) {
+         context.dataStore.edit { it[shizukuLaunchPackage] = packageName }
+     }
+--- a/app/src/main/java/com/aliothmoon/maafw/settings/search/SettingSearch.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/settings/search/SettingSearch.kt
+@@ -32,6 +32,7 @@
+     const val PI = "settings.pi"
+     const val OTHER = "settings.other"
+     const val ABOUT = "settings.about"
++    const val CREDITS = "settings.credits"
+ 
+     const val PI_PREFIX = "pi."
+     const val PI_GLOBAL = "${PI_PREFIX}global"
+--- a/app/src/main/java/com/aliothmoon/maafw/ui/AppRoot.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/ui/AppRoot.kt
+@@ -115,6 +115,7 @@
+ import com.aliothmoon.maafw.session.SessionViewModel
+ import com.aliothmoon.maafw.session.TaskSurface
+ import com.aliothmoon.maafw.settings.SettingsIntent
++import com.aliothmoon.maafw.settings.AppSettingsManager
+ import com.aliothmoon.maafw.settings.SettingsEffect
+ import com.aliothmoon.maafw.settings.SettingsViewModel
+ import com.aliothmoon.maafw.theme.MaaDesignTokens
+@@ -217,6 +218,7 @@
+     screenSaverManager: ScreenSaverOverlayManager = koinInject(),
+     searchNavigator: SettingSearchNavigator = koinInject(),
+     wallpaperStore: WallpaperStore = koinInject(),
++    appSettingsManager: AppSettingsManager = koinInject(),
+ ) {
+     val state by viewModel.uiState.collectAsStateWithLifecycle()
+     val scheduleState by scheduleViewModel.uiState.collectAsStateWithLifecycle()
+@@ -451,6 +453,20 @@
+         }
+ 
+         // 刻意不进快照：只在测量里读写，做成 State 就是测量期写入引发的重组
++        // 首次启动：使用声明 + 教程，滚到底并停留 5 秒后才能关闭 / 勾选不再显示
++        val onboardingDismissed by appSettingsManager.onboardingDismissed.collectAsStateWithLifecycle()
++        var onboardingClosed by rememberSaveable { mutableStateOf(false) }
++        if (!onboardingDismissed && !onboardingClosed) {
++            OnboardingDialog(
++                onClose = { dontShowAgain ->
++                    onboardingClosed = true
++                    if (dontShowAgain) {
++                        scope.launch { appSettingsManager.setOnboardingDismissed(true) }
++                    }
++                },
++            )
++        }
++
+         val fullWindow = remember { intArrayOf(0, 0) }
+ 
+         val wallpaperImage by wallpaperStore.image.collectAsStateWithLifecycle()
+--- a/app/src/main/java/com/aliothmoon/maafw/ui/settings/SettingsScreen.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/ui/settings/SettingsScreen.kt
+@@ -168,6 +168,7 @@
+                 PiSection(onIntent)
+                 OtherSection(state, settingsState, onIntent, onSettingsIntent)
+                 AboutSection(state)
++                CreditsSection()
+                 PoweredByFooter()
+             }
+         }
+--- a/app/src/main/java/com/aliothmoon/maafw/ui/tasks/TasksPreviewSection.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/ui/tasks/TasksPreviewSection.kt
+@@ -265,11 +265,20 @@
+         onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+     }
+ 
+-    // 虚拟屏是横的，竖着看只有中间一条；退出时还原用户原本的方向设置
+-    DisposableEffect(activity) {
++    // 方向跟随画面本身：横屏资源全屏时横屏，竖屏资源（如 1080x1920）保持竖屏，
++    // 否则竖屏游戏会被硬翻成横屏，画面只剩中间一条；退出时还原进来前的方向设置
++    DisposableEffect(activity, resolution) {
+         val original = activity?.requestedOrientation
+-        if (activity?.resources?.configuration?.orientation != Configuration.ORIENTATION_LANDSCAPE) {
+-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
++        val landscape = resolution.width > resolution.height
++        val target = if (landscape) {
++            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
++        } else {
++            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
++        }
++        val current = activity?.resources?.configuration?.orientation
++        val want = if (landscape) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
++        if (current != want) {
++            activity?.requestedOrientation = target
+         }
+         onDispose { if (original != null) activity.requestedOrientation = original }
+     }
+--- a/app/src/main/java/com/aliothmoon/maafw/ui/tasks/TasksScreen.kt
++++ b/app/src/main/java/com/aliothmoon/maafw/ui/tasks/TasksScreen.kt
+@@ -6,9 +6,12 @@
+ import androidx.activity.compose.BackHandler
+ import androidx.compose.animation.Crossfade
+ import android.graphics.Rect
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.WindowInsets
+ import androidx.compose.foundation.layout.fillMaxSize
+@@ -25,6 +28,7 @@
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.rememberUpdatedState
+@@ -33,6 +37,8 @@
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.res.stringResource
+ import com.aliothmoon.maafw.R
+@@ -139,6 +145,14 @@
+     modifier: Modifier = Modifier,
+ ) {
+     var showQuickOptions by rememberSaveable { mutableStateOf(false) }
++    var tab by rememberSaveable { mutableStateOf(TasksTab.Tasks) }
++    var handledLogRequest by rememberSaveable { mutableIntStateOf(runLogRequest) }
++    LaunchedEffect(runLogRequest) {
++        if (runLogRequest != handledLogRequest) {
++            handledLogRequest = runLogRequest
++            tab = TasksTab.Log
++        }
++    }
+     // 设置搜索点中的是快捷面板里的项：面板是本页的局部状态，只能由本页自己打开
+     val searchLocation = pendingSearchLocation()
+     LaunchedEffect(searchLocation) {
+@@ -205,33 +219,53 @@
+                     .padding(padding)
+                     .padding(horizontal = MaaDesignTokens.Spacing.lg),
+             ) {
+-                Column(
++                LivePreview(
++                    resolution = state.previewResolution,
++                    running = state.runner.phase.isBusy,
++                    watchdogState = state.watchdogState,
++                    content = previewContent.takeUnless { pipActive },
++                    onEnterFullscreen = onEnterFullscreen,
+                     modifier = Modifier
+-                        .weight(1f)
++                        .fillMaxWidth()
++                        .weight(3f)
+                         .padding(top = MaaDesignTokens.Spacing.md),
+-                    verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.md),
+-                ) {
+-                    LivePreview(
+-                        resolution = state.previewResolution,
+-                        running = state.runner.phase.isBusy,
+-                        watchdogState = state.watchdogState,
+-                        content = previewContent.takeUnless { pipActive },
+-                        onEnterFullscreen = onEnterFullscreen,
++                    // 小窗里这张卡缩成了巴掌大，别拿它的坐标覆盖 sourceRectHint
++                    onBoundsChanged = { if (!pipActive) previewBounds.value = it },
++                )
++                TasksTabRow(
++                    selected = tab,
++                    onSelect = { tab = it },
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .padding(top = MaaDesignTokens.Spacing.xs),
++                )
++                when (tab) {
++                    TasksTab.Tasks -> TaskWorkspaceMaa(
++                        state = state,
++                        onIntent = onIntent,
+                         modifier = Modifier
+                             .fillMaxWidth()
+-                            .weight(3f),
+-                        // 小窗里这张卡缩成了巴掌大，别拿它的坐标覆盖 sourceRectHint
+-                        onBoundsChanged = { if (!pipActive) previewBounds.value = it },
+-                    )
+-                    TaskWorkspace(
++                            .weight(7f)
++                            .padding(top = MaaDesignTokens.Spacing.xs),
++                    )
++
++                    TasksTab.Status -> RunStatusPanel(
+                         state = state,
+-                        runLog = runLog,
+-                        runLogRequest = runLogRequest,
+-                        onExportLogs = onExportLogs,
+-                        onIntent = onIntent,
+-                        showLogToggle = true,
+-                        backEnabled = backEnabled,
+-                        modifier = Modifier.weight(7f),
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .weight(7f)
++                            .padding(top = MaaDesignTokens.Spacing.xs),
++                    )
++
++                    TasksTab.Log -> RunLogPanel(
++                        entries = runLog,
++                        running = state.configurationLocked,
++                        onExport = onExportLogs,
++                        onClear = { onIntent(SessionIntent.ClearRunLog) },
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .weight(7f)
++                            .padding(top = MaaDesignTokens.Spacing.xs),
+                     )
+                 }
+                 Spacer(Modifier.height(MaaDesignTokens.Spacing.xs))
+@@ -257,3 +291,48 @@
+ 
+ /** 主导航滑动时预览坐标逐帧在变；停稳这么久才把它设给系统 */
+ private const val BOUNDS_SETTLE_MS = 150L
++
++private enum class TasksTab { Tasks, Status, Log }
++
++@Composable
++private fun TasksTabRow(
++    selected: TasksTab,
++    onSelect: (TasksTab) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    Row(
++        modifier = modifier,
++        horizontalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.xs),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        TasksTab.values().forEach { tab ->
++            val active = tab == selected
++            val label = when (tab) {
++                TasksTab.Tasks -> stringResource(R.string.nav_tasks)
++                TasksTab.Status -> stringResource(R.string.tasks_tab_status)
++                TasksTab.Log -> stringResource(R.string.tasks_log)
++            }
++            Box(
++                modifier = Modifier
++                    .weight(1f)
++                    .clip(MaterialTheme.shapes.small)
++                    .background(
++                        if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
++                    )
++                    .clickable { onSelect(tab) }
++                    .padding(vertical = MaaDesignTokens.Spacing.sm),
++                contentAlignment = Alignment.Center,
++            ) {
++                Text(
++                    text = label,
++                    style = MaterialTheme.typography.labelLarge,
++                    color = if (active) {
++                        MaterialTheme.colorScheme.onSecondaryContainer
++                    } else {
++                        MaterialTheme.colorScheme.onSurfaceVariant
++                    },
++                )
++            }
++        }
++    }
++}
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -628,8 +628,8 @@
+     <string name="run_log_app_process_gone">目标应用进程未启动或被异常关闭(%1$s)</string>
+     <string name="run_log_app_unknown">未知应用</string>
+     <string name="run_log_agent_flood_recovered">Agent 输出已恢复正常</string>
+-    <string name="run_log_game_fps_low">目标应用画面帧率仅 %1$d FPS，低于 30，识别与操作可能出错；可在该应用设置里开启高帧率，并关闭系统省电模式</string>
+-    <string name="run_log_game_fps_degraded">目标应用画面帧率 %1$d FPS，低于 50，对时机敏感的操作可能不准；可在该应用设置里开启高帧率，并关闭系统省电模式</string>
++    <string name="run_log_game_fps_low">目标应用画面帧率仅 %1$d FPS，低于 15，识别与操作可能出错；可在该应用设置里开启高帧率，并关闭系统省电模式</string>
++    <string name="run_log_game_fps_degraded">目标应用画面帧率 %1$d FPS，低于 25，对时机敏感的操作可能不准；可在该应用设置里开启高帧率，并关闭系统省电模式</string>
+     <string name="run_log_task_skipped">已跳过任务「%1$s」：%2$s</string>
+     <string name="run_log_adb_input_restricted">未开启「USB 调试（安全设置）」，系统会拦截触控输入，请在开发者选项中开启（未生效可重启手机）</string>
+     <string name="run_log_virtual_display_compat">当前系统缺少后台虚拟屏所需权限，已改用兼容方式创建：熄屏或锁屏时任务会暂停，运行期间主屏可能失去输入焦点</string>
+@@ -1080,4 +1080,30 @@
+     <string name="search_keywords_overlay">悬浮窗 悬浮球 控制层 无障碍</string>
+     <string name="search_keywords_permissions">权限 授权 悬浮窗 电池 白名单 通知 无障碍 存储</string>
+     <string name="search_keywords_screen_saver">屏保 黑屏 息屏 熄屏 省电</string>
++    <string name="tasks_tab_status">运行状况</string>
++    <string name="tasks_maatab_hint">点击左侧任务查看设置</string>
++    <string name="run_status_phase">运行状态</string>
++    <string name="run_status_config">当前配置</string>
++    <string name="run_status_tasks">任务数</string>
++    <string name="run_status_resolution">画面分辨率</string>
++    <string name="run_status_mode">运行模式</string>
++    <string name="run_status_mode_foreground">前台</string>
++    <string name="run_status_mode_background">后台</string>
++    <string name="run_status_watchdog">看门狗</string>
++    <string name="run_status_watchdog_watching">监控中</string>
++    <string name="run_status_watchdog_drift">窗口漂移</string>
++    <string name="run_status_watchdog_died">目标应用已退出</string>
++    <string name="run_status_watchdog_ready">就绪</string>
++    <string name="run_status_none">未配置</string>
++    <string name="settings_credits">鸣谢</string>
++    <string name="credits_row_title">鸣谢与开源组件</string>
++    <string name="credits_row_desc">查看本项目所依赖的开源项目与作者</string>
++    <string name="credits_sheet_title">鸣谢</string>
++    <string name="credits_content">## 鸣谢\n\n本程序基于以下开源项目构建，感谢它们的作者与贡献者：\n\n- **MaaGumballs**（不思议迷宫自动化脚本资源）— KhazixW2\n  https://github.com/KhazixW2/MaaGumballs\n- **MaaFwApp**（MaaFramework 安卓通用外壳）— Aliothmoon\n  https://github.com/Aliothmoon/MaaFwApp\n- **MaaFramework**（自动化框架）— MaaXYZ\n  https://github.com/MaaXYZ/MaaFramework\n- **MaaAgentCoreAndroid**（Python Agent 内核）— Aliothmoon\n  https://github.com/Aliothmoon/MaaAgentCoreAndroid\n- **MAA-Meow**（UI 与通知实现参考）— Aliothmoon\n  https://github.com/Aliothmoon/MAA-Meow\n\n以及所有为 MaaFramework 生态做出贡献的开发者。\n\n本包为社区修改版，仅供学习交流。</string>
++    <string name="onboarding_title">使用声明与教程</string>
++    <string name="onboarding_dont_show">不再显示</string>
++    <string name="onboarding_close">关闭</string>
++    <string name="onboarding_gate">请先滚动到底部并停留 5 秒（还需 %1$d 秒）</string>
++    <string name="onboarding_ready">已阅读到底部并停留 5 秒，可以关闭了</string>
++    <string name="onboarding_content">## 免责声明\n\n- 本程序基于 MaaGumballs 与 MaaFwApp 构建，为免费、开源的社区修改版，**不收费**。如果你是从收费渠道获取的，说明你被骗了。\n- 本程序仅供个人学习与游戏辅助使用，请勿用于商业用途或任何违反游戏服务条款的行为。\n- 使用本程序存在账号封禁、数据异常等风险，作者不对此承担任何责任，请自行评估并承担风险。\n- 本程序通过 Shizuku / 无障碍 / 悬浮窗等权限控制屏幕与模拟操作，请确认你了解这些权限的用途后再开启。\n- 本程序按「现状」提供，不保证可用性、无错误或不中断。\n\n## 使用教程\n\n1. 安装 **Shizuku** 与本 APK。\n2. 打开系统「开发者选项」中的 **USB 调试**，并在 Shizuku 中完成授权（USB / 无线调试均可）。\n3. 打开本 App，跟随引导完成权限获取与设置（Shizuku、悬浮窗、无障碍、通知权限等）。\n4. 在「任务」页选择任务（默认有「一键长草」「自动战斗」两套配置），按需修改右侧选项后点击「开始任务」。\n5. 运行界面：上方为游戏预览；下方为「任务 / 运行状况 / 日志」三个子页；底部是「开始任务」与「快捷选项」。\n6. 玛尔斯任务里的「大地不足时提前出图」默认开启（目标大地次数凑不齐时会在 119 层提前出图）；想严格按「目标出图楼层」走，请在任务选项里关掉它。\n7. 遇到钥匙洞等需要人工处理的事件时，会发手机系统通知；请在系统设置中给 App 打开通知权限。\n\n更多说明见安装包附带的 README.md。</string>
+ </resources>
+--- a/build-logic/convention/src/main/kotlin/com/aliothmoon/maafw/gradle/BuildProfile.kt
++++ b/build-logic/convention/src/main/kotlin/com/aliothmoon/maafw/gradle/BuildProfile.kt
+@@ -205,7 +205,6 @@
+     val width = int("width")
+     val height = int("height")
+     val dpi = int("dpi")
+-    require(width > height) { "display.presets[] must be landscape, got ${width}x$height" }
+     require(dpi in PRESET_DPI_RANGE) { "display.presets[].dpi must be within $PRESET_DPI_RANGE, got $dpi" }
+     val label = text("label") ?: "${height}P"
+     // The label is one field of a pipe separated BuildConfig string literal
+--- /dev/null
++++ b/app/src/main/java/com/aliothmoon/maafw/ui/OnboardingDialog.kt
+@@ -0,0 +1,128 @@
++package com.aliothmoon.maafw.ui
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.navigationBarsPadding
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.statusBarsPadding
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.Button
++import androidx.compose.material3.Checkbox
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.derivedStateOf
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.window.Dialog
++import androidx.compose.ui.window.DialogProperties
++import com.aliothmoon.maafw.R
++import com.aliothmoon.maafw.theme.MaaDesignTokens
++import com.aliothmoon.maafw.ui.components.MaaMarkdown
++import kotlinx.coroutines.delay
++
++/**
++ * 首次启动的「使用声明 + 教程」
++ *
++ * 必须滚动到底部并停留 [HOLD_SECONDS] 秒，才允许勾选「不再显示」与关闭；
++ * 中途滚离底部会重置计时。
++ */
++@Composable
++fun OnboardingDialog(onClose: (dontShowAgain: Boolean) -> Unit) {
++    val scroll = rememberScrollState()
++    val atBottom by remember {
++        derivedStateOf { scroll.maxValue > 0 && scroll.value >= scroll.maxValue - 2 }
++    }
++    var remaining by remember { mutableIntStateOf(HOLD_SECONDS) }
++    LaunchedEffect(atBottom) {
++        if (!atBottom) {
++            remaining = HOLD_SECONDS
++            return@LaunchedEffect
++        }
++        while (remaining > 0) {
++            delay(1_000L)
++            remaining -= 1
++        }
++    }
++    val ready = remaining <= 0
++    var dontShowAgain by remember { mutableStateOf(false) }
++
++    Dialog(
++        // 必须滚动到底部并停留 5 秒后才允许关闭：外部点击与返回键一律忽略
++        onDismissRequest = {},
++        properties = DialogProperties(
++            usePlatformDefaultWidth = false,
++            dismissOnBackPress = false,
++            dismissOnClickOutside = false,
++        ),
++    ) {
++        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
++            Column(
++                modifier = Modifier
++                    .fillMaxSize()
++                    .statusBarsPadding()
++                    .navigationBarsPadding()
++                    .padding(MaaDesignTokens.Spacing.lg),
++                verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.sm),
++            ) {
++                Text(
++                    text = stringResource(R.string.onboarding_title),
++                    style = MaterialTheme.typography.titleLarge,
++                )
++                Column(
++                    modifier = Modifier
++                        .weight(1f)
++                        .fillMaxWidth()
++                        .verticalScroll(scroll),
++                ) {
++                    MaaMarkdown(
++                        text = stringResource(R.string.onboarding_content),
++                        color = MaterialTheme.colorScheme.onSurface,
++                        style = MaterialTheme.typography.bodyMedium,
++                    )
++                }
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    Checkbox(
++                        checked = dontShowAgain,
++                        onCheckedChange = { dontShowAgain = it },
++                        enabled = ready,
++                    )
++                    Text(
++                        text = stringResource(R.string.onboarding_dont_show),
++                        modifier = Modifier.padding(start = MaaDesignTokens.Spacing.xs),
++                    )
++                }
++                Text(
++                    text = if (ready) {
++                        stringResource(R.string.onboarding_ready)
++                    } else {
++                        stringResource(R.string.onboarding_gate, remaining)
++                    },
++                    style = MaterialTheme.typography.bodySmall,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                )
++                Button(
++                    onClick = { onClose(dontShowAgain) },
++                    enabled = ready,
++                    modifier = Modifier.fillMaxWidth(),
++                ) {
++                    Text(stringResource(R.string.onboarding_close))
++                }
++            }
++        }
++    }
++}
++
++private const val HOLD_SECONDS = 5
+--- /dev/null
++++ b/app/src/main/java/com/aliothmoon/maafw/ui/settings/CreditsSection.kt
+@@ -0,0 +1,37 @@
++package com.aliothmoon.maafw.ui.settings
++
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.res.stringResource
++import com.aliothmoon.maafw.R
++import com.aliothmoon.maafw.settings.search.SettingsSections
++import com.aliothmoon.maafw.ui.components.MaaMarkdownSheet
++import com.aliothmoon.maafw.ui.components.MaaSettingNavRow
++import com.aliothmoon.maafw.ui.components.MaaSettingsSection
++import com.aliothmoon.maafw.ui.settings.search.sectionRevealToken
++
++/** 设置页的「鸣谢」：内置开源项目与致谢，点开看正文 */
++@Composable
++internal fun CreditsSection() {
++    var visible by remember { mutableStateOf(false) }
++    MaaSettingsSection(
++        title = stringResource(R.string.settings_credits),
++        revealToken = sectionRevealToken(SettingsSections.CREDITS),
++    ) {
++        MaaSettingNavRow(
++            title = stringResource(R.string.credits_row_title),
++            description = stringResource(R.string.credits_row_desc),
++            onClick = { visible = true },
++        )
++    }
++    if (visible) {
++        MaaMarkdownSheet(
++            title = stringResource(R.string.credits_sheet_title),
++            body = stringResource(R.string.credits_content),
++            onDismiss = { visible = false },
++        )
++    }
++}
+--- /dev/null
++++ b/app/src/main/java/com/aliothmoon/maafw/ui/tasks/RunStatusPanel.kt
+@@ -0,0 +1,83 @@
++package com.aliothmoon.maafw.ui.tasks
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.unit.dp
++import com.aliothmoon.maafw.R
++import com.aliothmoon.maafw.domain.RunMode
++import com.aliothmoon.maafw.i18n.asString
++import com.aliothmoon.maafw.privileged.WatchdogState
++import com.aliothmoon.maafw.session.SessionUiState
++import com.aliothmoon.maafw.theme.MaaDesignTokens
++
++/** 运行状况页：当前状态 / 配置 / 分辨率 / 运行模式 / 看门狗 */
++@Composable
++internal fun RunStatusPanel(
++    state: SessionUiState,
++    modifier: Modifier = Modifier,
++) {
++    val active = state.activeConfiguration
++    val total = active?.tasks?.size ?: 0
++    val enabled = active?.tasks?.count { it.effectiveEnabled } ?: 0
++    val mode = when (state.runMode) {
++        RunMode.FOREGROUND -> stringResource(R.string.run_status_mode_foreground)
++        RunMode.BACKGROUND -> stringResource(R.string.run_status_mode_background)
++    }
++    val watchdog = when (state.watchdogState) {
++        WatchdogState.IDLE -> "—"
++        WatchdogState.WATCHING -> stringResource(R.string.run_status_watchdog_watching)
++        WatchdogState.DISPLAY_DRIFT -> stringResource(R.string.run_status_watchdog_drift)
++        WatchdogState.APP_DIED -> stringResource(R.string.run_status_watchdog_died)
++        WatchdogState.READY -> stringResource(R.string.run_status_watchdog_ready)
++    }
++
++    Column(
++        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
++        verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.xs),
++    ) {
++        StatusLine(stringResource(R.string.run_status_phase), state.serviceStatus.text.asString())
++        StatusLine(
++            stringResource(R.string.run_status_config),
++            active?.name ?: stringResource(R.string.run_status_none),
++        )
++        StatusLine(stringResource(R.string.run_status_tasks), "$enabled / $total")
++        state.previewResolution?.let {
++            StatusLine(stringResource(R.string.run_status_resolution), "${it.width} × ${it.height}")
++        }
++        StatusLine(stringResource(R.string.run_status_mode), mode)
++        StatusLine(stringResource(R.string.run_status_watchdog), watchdog)
++    }
++}
++
++@Composable
++private fun StatusLine(label: String, value: String) {
++    Row(
++        modifier = Modifier.fillMaxWidth(),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        Text(
++            text = label,
++            style = MaterialTheme.typography.labelMedium,
++            color = MaterialTheme.colorScheme.onSurfaceVariant,
++            modifier = Modifier.width(96.dp),
++        )
++        Text(
++            text = value,
++            style = MaterialTheme.typography.bodyMedium,
++            color = MaterialTheme.colorScheme.onSurface,
++            modifier = Modifier.weight(1f),
++        )
++    }
++}
+--- /dev/null
++++ b/app/src/main/java/com/aliothmoon/maafw/ui/tasks/TasksMaaWorkspace.kt
+@@ -0,0 +1,331 @@
++package com.aliothmoon.maafw.ui.tasks
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxHeight
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.outlined.AddTask
++import androidx.compose.material.icons.outlined.ContentCopy
++import androidx.compose.material.icons.outlined.DeleteOutline
++import androidx.compose.material.icons.outlined.Edit
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.FilledTonalButton
++import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.TextRange
++import androidx.compose.ui.text.input.TextFieldValue
++import androidx.compose.ui.text.style.TextOverflow
++import com.aliothmoon.maafw.R
++import com.aliothmoon.maafw.domain.ResolvedConfiguredTask
++import com.aliothmoon.maafw.domain.ResolvedRunConfiguration
++import com.aliothmoon.maafw.domain.uniqueCopyLabel
++import com.aliothmoon.maafw.session.SessionIntent
++import com.aliothmoon.maafw.session.SessionUiState
++import com.aliothmoon.maafw.theme.MaaDesignTokens
++import com.aliothmoon.maafw.theme.OpaqueTheme
++import com.aliothmoon.maafw.ui.components.MaaCheckbox
++import com.aliothmoon.maafw.ui.components.MaaEmptyState
++
++/**
++ * MAA 风格任务页：上方配置行，下面左任务勾选列表、右所选任务设置（内联，不弹 sheet）
++ */
++@Composable
++internal fun TaskWorkspaceMaa(
++    state: SessionUiState,
++    onIntent: (SessionIntent) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    val locked = state.configurationLocked
++    val active = state.activeConfiguration
++
++    var showConfigSheet by rememberSaveable { mutableStateOf(false) }
++    var showAddTasks by rememberSaveable { mutableStateOf(false) }
++    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
++    val selected = active?.tasks?.firstOrNull { it.instanceId == selectedId } ?: active?.tasks?.firstOrNull()
++
++    Column(
++        modifier = modifier.fillMaxSize(),
++        verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.sm),
++    ) {
++        ConfigurationSelectorRow(
++            active = active,
++            locked = locked,
++            logOpen = false,
++            onSelectConfig = { showConfigSheet = true },
++            onAddTasks = { showAddTasks = true },
++            onToggleLog = {},
++            showLogToggle = false,
++        )
++        when {
++            active == null -> MaaEmptyState(
++                icon = Icons.Outlined.AddTask,
++                title = stringResource(R.string.tasks_empty_config_title),
++                hint = stringResource(R.string.tasks_empty_config_hint),
++                modifier = Modifier.fillMaxSize(),
++            )
++
++            active.tasks.isEmpty() -> MaaEmptyState(
++                icon = Icons.Outlined.AddTask,
++                title = stringResource(R.string.tasks_empty_task_title),
++                hint = stringResource(R.string.tasks_empty_task_hint),
++                modifier = Modifier.fillMaxSize(),
++                action = {
++                    FilledTonalButton(onClick = { showAddTasks = true }, enabled = !locked) {
++                        Text(stringResource(R.string.tasks_add_task))
++                    }
++                },
++            )
++
++            else -> Row(
++                modifier = Modifier.fillMaxWidth().weight(1f),
++                horizontalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.sm),
++            ) {
++                MaaTaskPickList(
++                    active = active,
++                    locked = locked,
++                    selectedId = selected?.instanceId,
++                    onSelect = { selectedId = it },
++                    onIntent = onIntent,
++                    modifier = Modifier.weight(0.42f).fillMaxHeight(),
++                )
++                MaaTaskDetailPane(
++                    active = active,
++                    task = selected,
++                    locked = locked,
++                    onIntent = onIntent,
++                    modifier = Modifier.weight(0.58f).fillMaxHeight(),
++                )
++            }
++        }
++    }
++
++    if (showAddTasks && active != null) {
++        AddTasksSheet(
++            catalog = state.taskCatalog,
++            locked = locked,
++            onConfirm = { orderedNames ->
++                onIntent(SessionIntent.ConfirmAddTasks(active.id, orderedNames))
++                showAddTasks = false
++            },
++            onDismiss = { showAddTasks = false },
++        )
++    }
++    if (showConfigSheet) {
++        ConfigurationSheet(
++            state = state,
++            templates = state.templates,
++            locked = locked,
++            onSelect = { id ->
++                showConfigSheet = false
++                onIntent(SessionIntent.SelectConfiguration(id))
++            },
++            onDuplicate = { id, name -> onIntent(SessionIntent.DuplicateConfiguration(id, name)) },
++            onRename = { id, name -> onIntent(SessionIntent.RenameConfiguration(id, name)) },
++            onDelete = { id -> onIntent(SessionIntent.DeleteConfiguration(id)) },
++            onCreateEmpty = { name ->
++                showConfigSheet = false
++                onIntent(SessionIntent.CreateConfiguration(name))
++            },
++            onCreateFromTemplate = { templateName, configurationName, taskNames ->
++                showConfigSheet = false
++                onIntent(SessionIntent.CreateFromTemplate(templateName, configurationName, taskNames))
++            },
++            onDismiss = { showConfigSheet = false },
++        )
++    }
++}
++
++@Composable
++private fun MaaTaskPickList(
++    active: ResolvedRunConfiguration,
++    locked: Boolean,
++    selectedId: String?,
++    onSelect: (String) -> Unit,
++    onIntent: (SessionIntent) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    LazyColumn(
++        modifier = modifier,
++        verticalArrangement = Arrangement.spacedBy(MaaDesignTokens.Spacing.xxs),
++        contentPadding = PaddingValues(bottom = MaaDesignTokens.Spacing.sm),
++    ) {
++        items(active.tasks, key = { it.instanceId }) { task ->
++            MaaTaskPickRow(
++                task = task,
++                selected = task.instanceId == selectedId,
++                locked = locked,
++                onClick = { onSelect(task.instanceId) },
++                onToggle = { enabled ->
++                    onIntent(SessionIntent.ToggleTask(active.id, task.instanceId, enabled))
++                },
++            )
++        }
++    }
++}
++
++@Composable
++private fun MaaTaskPickRow(
++    task: ResolvedConfiguredTask,
++    selected: Boolean,
++    locked: Boolean,
++    onClick: () -> Unit,
++    onToggle: (Boolean) -> Unit,
++) {
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .clip(MaterialTheme.shapes.small)
++            .background(
++                if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
++            )
++            .clickable(onClick = onClick)
++            .padding(horizontal = MaaDesignTokens.Spacing.xs, vertical = MaaDesignTokens.Spacing.xs),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        MaaCheckbox(
++            checked = task.checkedForDisplay,
++            onCheckedChange = onToggle,
++            enabled = !locked && task.toggleable,
++            skipped = task.skipped,
++        )
++        Text(
++            text = task.label,
++            style = MaterialTheme.typography.bodyMedium,
++            color = if (task.effectiveEnabled) {
++                MaterialTheme.colorScheme.onSurface
++            } else {
++                MaterialTheme.colorScheme.onSurfaceVariant
++            },
++            maxLines = 2,
++            overflow = TextOverflow.Ellipsis,
++            modifier = Modifier.weight(1f).padding(start = MaaDesignTokens.Spacing.xs),
++        )
++    }
++}
++
++@Composable
++private fun MaaTaskDetailPane(
++    active: ResolvedRunConfiguration,
++    task: ResolvedConfiguredTask?,
++    locked: Boolean,
++    onIntent: (SessionIntent) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    if (task == null) {
++        Box(modifier, contentAlignment = Alignment.Center) {
++            Text(
++                text = stringResource(R.string.tasks_maatab_hint),
++                style = MaterialTheme.typography.bodyMedium,
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++            )
++        }
++        return
++    }
++
++    val copySuffix = stringResource(R.string.tasks_copy_suffix)
++    var renaming by remember { mutableStateOf(false) }
++
++    Column(modifier) {
++        Row(
++            modifier = Modifier.fillMaxWidth(),
++            horizontalArrangement = Arrangement.End,
++            verticalAlignment = Alignment.CenterVertically,
++        ) {
++            IconButton(onClick = { renaming = true }, enabled = !locked) {
++                Icon(
++                    imageVector = Icons.Outlined.Edit,
++                    contentDescription = stringResource(R.string.tasks_rename),
++                    modifier = Modifier.size(MaaDesignTokens.IconSize.md),
++                )
++            }
++            IconButton(
++                onClick = {
++                    val copyName = uniqueCopyLabel(task.label, copySuffix, active.tasks.map { it.label })
++                    onIntent(SessionIntent.DuplicateTask(active.id, task.instanceId, copyName))
++                },
++                enabled = !locked,
++            ) {
++                Icon(
++                    imageVector = Icons.Outlined.ContentCopy,
++                    contentDescription = stringResource(R.string.tasks_duplicate),
++                    modifier = Modifier.size(MaaDesignTokens.IconSize.md),
++                )
++            }
++            IconButton(
++                onClick = { onIntent(SessionIntent.RemoveTask(active.id, task.instanceId)) },
++                enabled = !locked,
++            ) {
++                Icon(
++                    imageVector = Icons.Outlined.DeleteOutline,
++                    contentDescription = stringResource(R.string.tasks_remove),
++                    modifier = Modifier.size(MaaDesignTokens.IconSize.md),
++                )
++            }
++        }
++        TaskOptionContent(
++            task = task,
++            locked = locked,
++            onSetOption = { optionName, value ->
++                onIntent(SessionIntent.SetTaskOption(active.id, task.instanceId, optionName, value))
++            },
++            modifier = Modifier.fillMaxWidth().weight(1f),
++        )
++    }
++
++    if (renaming) {
++        var name by remember(task.instanceId) {
++            mutableStateOf(TextFieldValue(task.label, TextRange(0, task.label.length)))
++        }
++        OpaqueTheme {
++            AlertDialog(
++                onDismissRequest = { renaming = false },
++                title = { Text(stringResource(R.string.tasks_rename_dialog_title)) },
++                text = {
++                    OutlinedTextField(
++                        value = name,
++                        onValueChange = { name = it },
++                        singleLine = true,
++                        label = { Text(stringResource(R.string.tasks_rename_label)) },
++                    )
++                },
++                confirmButton = {
++                    TextButton(onClick = {
++                        onIntent(SessionIntent.RenameTask(active.id, task.instanceId, name.text.trim()))
++                        renaming = false
++                    }) { Text(stringResource(R.string.common_save)) }
++                },
++                dismissButton = {
++                    TextButton(onClick = { renaming = false }) {
++                        Text(stringResource(R.string.dialog_cancel))
++                    }
++                },
++            )
++        }
++    }
++}

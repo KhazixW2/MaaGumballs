@@ -399,11 +399,16 @@ def main():
     current_version = read_interface_version()
     is_dev_mode = current_version == "DEBUG"
 
+    # Android bundle (MaaFwApp): dependencies are baked into the agent runtime.
+    # Never create a venv or run pip there.
+    android_bundle = bool(os.environ.get("MAAFW_BINARY_PATH"))
+
     # 如果是Linux系统或开发模式，启动虚拟环境
-    if sys.platform.startswith("linux") or is_dev_mode:
+    if not android_bundle and (sys.platform.startswith("linux") or is_dev_mode):
         ensure_venv_and_relaunch_if_needed()
 
-    check_and_install_dependencies()
+    if not android_bundle:
+        check_and_install_dependencies()
 
     if is_dev_mode:
         os.chdir(Path("./assets"))

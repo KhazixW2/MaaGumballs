@@ -377,7 +377,7 @@ class JJC101(CustomAction):
             elif self.layers == 39:
                 logger.error("39层未触发毁灭, 自动叫狗失败, 太黑了吧, 用户来接管吧")
                 fightUtils.send_alert(
-                    "严重警告", "39层叫狗失败,可能是没有触发毁灭，请用户手动接管"
+                    "严重警告", "39层叫狗失败,可能是没有触发毁灭，请用户手动接管", context=context
                 )
                 return False
         return True

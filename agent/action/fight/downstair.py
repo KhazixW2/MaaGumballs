@@ -81,7 +81,7 @@ class FightDownstairManager:
             if key_hole_hit:
                 downstair_result = "keyhole_manual_wait"
                 logger.warning("检查到神秘的洞穴捏，请冒险者大人检查！！")
-                fightUtils.send_alert("洞穴警告", "发现神秘洞穴，请及时处理！")
+                fightUtils.send_alert("洞穴警告", "发现神秘洞穴，请及时处理！", context=context)
                 send_message("洞穴警告", "发现神秘洞穴，请及时处理！")
 
                 with fightUtils.timing_section("post.downstair.keyhole_wait_total"):
