@@ -110,6 +110,11 @@ class Mars101(CustomAction):
                 context.run_task("Mars_Director_ATK_Confirm")
             context.run_task("Fight_ReturnMainWindow")
 
+        # 限定【时光】称号
+        if self.mars.time_title_para :
+            fightUtils.title_learn("时光", 1, "时光旅者", 3, context)
+            context.run_task("Fight_ReturnMainWindow")
+            
         if self.used_earthgate_para:
             self.useEarthGate = self.used_earthgate_para
             logger.info(f"已初始化大地使用数量：{self.useEarthGate}")

@@ -32,10 +32,6 @@ class MarsTitleManager:
         """
         if (self.mars.layers >= 1 and self.mars.layers <= 3) and self.isTitle_L1 == False:
             fightUtils.title_learn("魔法", 1, "魔法学徒", 4, context)
-            # 限定【时光】称号
-            if self.mars.time_title_para :
-                fightUtils.title_learn("时光", 1, "时光旅者", 3, context)
-            context.run_task("Fight_ReturnMainWindow")
             self.isTitle_L1 = True
             return True
         elif (self.mars.layers >= 10 and self.mars.layers <= 13) and self.isTitle_L10 == False:
