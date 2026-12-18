@@ -155,7 +155,7 @@ class Eastern_Activity(CustomAction):
                             fightUtils.send_alert(
                                 "领取工资失败",
                                 "多次领取工资失败，请冒险者大人回来重启任务！",
-                                context=context,
+                                context,
                             )
                             logger.info("多次领取工资失败，请冒险者大人回来重启任务！")
                             context.run_task("Fight_ReturnMainWindow")

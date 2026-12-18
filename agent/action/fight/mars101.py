@@ -677,7 +677,7 @@ class Mars101(CustomAction):
             fightUtils.send_alert(
                 "玛尔斯暂离",
                 f"当前到达{self.layers}层，已暂离保存，请冒险者大人快来结算吧~",
-                context=context,
+                context,
             )
         else:
             context.run_task("Fight_LeaveMaze")

@@ -99,7 +99,7 @@ class MarsSpecialLayerManager:
                 fightUtils.send_alert(
                     "玛尔斯休息室",
                     "自动离开休息室失败10次，请冒险者大大手动离开!",
-                    context=context,
+                    context,
                 )
                 break
         logger.info("离开休息室")
