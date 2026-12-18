@@ -114,7 +114,7 @@ class Mars101(CustomAction):
             context.run_task("Fight_ReturnMainWindow")
 
         # 限定【时光】称号
-        if self.mars.time_title_para :
+        if self.time_title_para:
             fightUtils.title_learn("时光", 1, "时光旅者", 3, context)
             context.run_task("Fight_ReturnMainWindow")
             
