@@ -3,5 +3,6 @@
 	url = https://github.com/MaaXYZ/MaaCommonAssets
 [submodule "Android/MaaFwApp"]
 	path = Android/MaaFwApp
-	url = https://github.com/Aliothmoon/MaaFwApp.git
+	url = https://github.com/Darknessbeer/MaaFwApp.git
+	branch = android-shell
 	shallow = true
