@@ -16,84 +16,96 @@
             "name": "官服",
             "path": [
                 "./resource/base"
-            ]
+            ],
+            "label": "官服"
         },
         {
             "name": "xiaomi",
             "path": [
                 "./resource/base",
                 "./resource/mi"
-            ]
+            ],
+            "label": "小米渠道服"
         },
         {
             "name": "huawei",
             "path": [
                 "./resource/base",
                 "./resource/huawei"
-            ]
+            ],
+            "label": "华为渠道服"
         },
         {
             "name": "oppo",
             "path": [
                 "./resource/base",
                 "./resource/oppo"
-            ]
+            ],
+            "label": "OPPO渠道服"
         },
         {
             "name": "vivo",
             "path": [
                 "./resource/base",
                 "./resource/vivo"
-            ]
+            ],
+            "label": "vivo渠道服"
         },
         {
             "name": "4399",
             "path": [
                 "./resource/base",
                 "./resource/4399"
-            ]
+            ],
+            "label": "4399渠道服"
         },
         {
             "name": "bilibili",
             "path": [
                 "./resource/base",
                 "./resource/bilibili"
-            ]
+            ],
+            "label": "B站渠道服"
         },
         {
             "name": "hk_tw",
             "path": [
                 "./resource/base",
                 "./resource/hk_tw"
-            ]
+            ],
+            "label": "港澳台服"
         },
         {
             "name": "test",
             "path": [
                 "./resource/base",
                 "./resource/test"
-            ]
+            ],
+            "label": "测试服"
         },
         {
             "name": "test-青瓷",
             "path": [
                 "./resource/base",
                 "./resource/test-qc"
-            ]
+            ],
+            "label": "青瓷渠道服"
         },
         {
             "name": "tencent",
             "path": [
                 "./resource/base",
                 "./resource/tencent"
-            ]
+            ],
+            "label": "腾讯渠道服"
         },
         {
             "name": "9u",
             "path": [
                 "./resource/base",
                 "./resource/9u"
-            ]
+            ],
+            "label": "九游渠道服"
         }
     ],
     "agent": {
@@ -132,6 +144,9 @@
                 "",
                 "### 第五条 协议生效",
                 "用户使用本软件即表示接受本协议的所有条款。"
+            ],
+            "group": [
+                "系统"
             ]
         },
         {
@@ -153,6 +168,9 @@
             "doc": [
                 "### 每日收菜注意事项",
                 "  - 如果需要使用钻石购买体力，请确保账户有足够的钻石余额"
+            ],
+            "group": [
+                "一键长草"
             ]
         },
         {
@@ -162,6 +180,9 @@
                 "### 领取奖励说明",
                 "   - 一键扫荡联盟所有的任务,并领取联盟礼包奖励",
                 "   - 一键领取好友礼物"
+            ],
+            "group": [
+                "一键长草"
             ]
         },
         {
@@ -172,6 +193,9 @@
                 "   - 旅行商人只购买金币商品  ",
                 "   - 天空商店只够买遗迹碎片商品  ",
                 "   - 佣兵商店一键50换5(需要有足够的碎片)  "
+            ],
+            "group": [
+                "一键长草"
             ]
         },
         {
@@ -200,6 +224,9 @@
                 "- 选择\"不使用\"：尽量把天空探索完，能量耗尽/雷达满时自然结束",
                 "- 选择 50/100/200/500 个：每消耗完一波能量，自动补一波能量包（每批最多 25 个 ≈ 125 能量），直到用满目标数",
                 ""
+            ],
+            "group": [
+                "一键长草"
             ]
         },
         {
@@ -211,6 +238,9 @@
             ],
             "option": [
                 "购买金币次数"
+            ],
+            "group": [
+                "一键长草"
             ]
         },
         {
@@ -278,12 +308,18 @@
                 "",
                 "> 流程:大地图进竞技场 → 选二郎神 → 处理钥匙小游戏 → 启动全自动",
                 "> 笔者是根据mumu1080*1920 dpi 480开发的, 设备型号为Samsung GalaxyS24,请在出现问题时检查配置"
+            ],
+            "group": [
+                "一键长草"
             ]
         },
         {
             "name": "自动叫狗",
             "entry": "Fight_CallDog_Func",
-            "doc": "该节点不点称号,仅吃狼人药剂叫狗"
+            "doc": "该节点不点称号,仅吃狼人药剂叫狗",
+            "group": [
+                "一键长草"
+            ]
         },
         {
             "name": "玛尔斯",
@@ -295,11 +331,13 @@
                 "是否启用名导心得",
                 "目标出图楼层",
                 "目标大地数量",
-                "开启自动拾取",
                 "魔法系冈布奥选择",
                 "结算方式",
-                "是否启用手记开启恶魔系称号"
-            ],
+                "是否启用手记开启恶魔系称号",
+"是否启用手记开启时光称号",
+"以下选项慎选",
+"已使用大地数量",
+"大地不足时提前出图"            ],
             "pipeline_override": {
                 "Select_WorldTree_InputBox_Text": {
                     "input_text": "仿生人"
@@ -357,6 +395,9 @@
                 "",
                 "> 流程：大地图进玛尔斯神殿 → 选仿生人 → 处理钥匙小游戏 → 启动全自动",
                 "> 笔者是根据mumu1080*1920 dpi 480开发的, 设备型号为Samsung GalaxyS24,请在出现问题时检查配置"
+            ],
+            "group": [
+                "自动战斗"
             ]
         },
         {
@@ -409,6 +450,9 @@
                 ">",
                 "> **最后请务必自行检查日光是否符合预期**",
                 ""
+            ],
+            "group": [
+                "自动战斗"
             ]
         },
         {
@@ -431,6 +475,9 @@
                 "- 地图BOSS由最高战力舰队出战",
                 "### 其他",
                 "特殊事件、空间奇点及星球内部事件,后续提供支持"
+            ],
+            "group": [
+                "自动战斗"
             ]
         },
         {
@@ -442,12 +489,18 @@
             "doc": [
                 "### 自动兑换密令",
                 " - 直接输入密令，密令之间使用, ; / 分开"
+            ],
+            "group": [
+                "一键长草"
             ]
         },
         {
             "name": "退出游戏",
             "entry": "StopGumballs",
-            "doc": "注意: 该node只在完成所有任务后,仅退出游戏"
+            "doc": "注意: 该node只在完成所有任务后,仅退出游戏",
+            "group": [
+                "系统"
+            ]
         }
     ],
     "option": {
@@ -1086,6 +1139,34 @@
                 }
             ]
         },
+        "已使用大地数量": {
+            "cases": [
+                {
+                    "name": "0",
+                    "pipeline_override": {
+                        "Mars_Used_Earthgate_Setting": {
+                            "expected": "0"
+                        }
+                    }
+                },
+                {
+                    "name": "1",
+                    "pipeline_override": {
+                        "Mars_Used_Earthgate_Setting": {
+                            "expected": "1"
+                        }
+                    }
+                },
+                {
+                    "name": "2",
+                    "pipeline_override": {
+                        "Mars_Used_Earthgate_Setting": {
+                            "expected": "2"
+                        }
+                    }
+                }
+            ]
+        },
         "是否启用手记开启恶魔系称号": {
             "type": "switch",
             "cases": [
@@ -1101,6 +1182,27 @@
                     "name": "Yes",
                     "pipeline_override": {
                         "Mars_Astrological_Title_Setting": {
+                            "expected": "true"
+                        }
+                    }
+                }
+            ]
+        },
+        "是否启用手记开启时光称号": {
+            "type": "switch",
+            "cases": [
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "Mars_Time_Title_Setting": {
+                            "expected": "false"
+                        }
+                    }
+                },
+                {
+                    "name": "Yes",
+                    "pipeline_override": {
+                        "Mars_Time_Title_Setting": {
                             "expected": "true"
                         }
                     }
@@ -1152,6 +1254,18 @@
                     "pipeline_override": {
                         "Mars_Director_Title_Setting": {
                             "expected": "true"
+                        }
+                    }
+                }
+            ]
+        },
+        "以下选项慎选": {
+            "cases": [
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "Mars_Careful_Setting": {
+                            "expected": "全新进图记得改回正确值！"
                         }
                     }
                 }
@@ -1560,6 +1674,106 @@
                     }
                 }
             ]
+        },
+        "大地不足时提前出图": {
+            "type": "switch",
+            "default_case": "Yes",
+            "cases": [
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "Mars_Earthgate_Shortage_Setting": {
+                            "expected": "false"
+                        }
+                    }
+                },
+                {
+                    "name": "Yes",
+                    "pipeline_override": {
+                        "Mars_Earthgate_Shortage_Setting": {
+                            "expected": "true"
+                        }
+                    }
+                }
+            ]
         }
-    }
+    },
+    "preset": [
+        {
+            "name": "一键长草",
+            "label": "一键长草",
+            "description": "启动 → 每日日常 → 退出游戏（全部日常任务，可按需取消勾选）",
+            "task": [
+                {
+                    "name": "启动游戏"
+                },
+                {
+                    "name": "每日收菜"
+                },
+                {
+                    "name": "领取奖励"
+                },
+                {
+                    "name": "商店自动购物"
+                },
+                {
+                    "name": "自动天空"
+                },
+                {
+                    "name": "自动购买金币"
+                },
+                {
+                    "name": "刷竞技场"
+                },
+                {
+                    "name": "自动叫狗"
+                },
+                {
+                    "name": "自动兑换密令"
+                },
+                {
+                    "name": "退出游戏"
+                }
+            ]
+        },
+        {
+            "name": "自动战斗",
+            "label": "自动战斗",
+            "description": "启动 → 玛尔斯 / 神锻系列 / 时空域 → 退出游戏",
+            "task": [
+                {
+                    "name": "启动游戏"
+                },
+                {
+                    "name": "玛尔斯"
+                },
+                {
+                    "name": "神锻系列"
+                },
+                {
+                    "name": "时空域"
+                },
+                {
+                    "name": "退出游戏"
+                }
+            ]
+        }
+    ],
+    "group": [
+        {
+            "name": "一键长草",
+            "label": "一键长草",
+            "description": "每日日常任务"
+        },
+        {
+            "name": "自动战斗",
+            "label": "自动战斗",
+            "description": "玛尔斯 / 神锻 / 时空域"
+        },
+        {
+            "name": "系统",
+            "label": "系统",
+            "description": "启动 / 退出游戏"
+        }
+    ]
 }

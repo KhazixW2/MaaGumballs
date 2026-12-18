@@ -377,7 +377,7 @@ class JJC101(CustomAction):
             elif self.layers == 39:
                 logger.error("39层未触发毁灭, 自动叫狗失败, 太黑了吧, 用户来接管吧")
                 fightUtils.send_alert(
-                    "严重警告", "39层叫狗失败,可能是没有触发毁灭，请用户手动接管"
+                    "严重警告", "39层叫狗失败,可能是没有触发毁灭，请用户手动接管", context
                 )
                 return False
         return True
@@ -723,15 +723,21 @@ class JJC_CalEarning(CustomAction):
                 },
             },
         ):
+            logger.info("识别到结算界面。")
             if recoDetail.hit:
-                EarningDetail = fightUtils.pair_by_distance(recoDetail.all_results, 400)
-                if EarningDetail["获得金币"]:
-                    temp = int(EarningDetail["获得金币"]) // 10000
-                    send_message(
-                        f"MaaGB",
-                        f"获得金币: {temp}w",
-                    )
-                logger.info(EarningDetail)
+                try:
+                    EarningDetail = fightUtils.pair_by_distance(recoDetail.all_results, 400)
+                    if EarningDetail["获得金币"]:
+                        temp = int(EarningDetail["获得金币"]) // 10000
+                        send_message(
+                            f"MaaGB",
+                            f"获得金币: {temp}w",
+                        )
+                    logger.info(EarningDetail)
+                except Exception as e:
+                    context.run_task("Screenshot")
+                    send_message("maa","结算计算金币失败了！")
+                    logger.info(str(e))
 
         context.run_task("ReturnBigMap")
         time.sleep(3)

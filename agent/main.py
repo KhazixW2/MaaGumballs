@@ -365,6 +365,13 @@ def agent(is_dev_mode=False):
         from maa.agent.agent_server import AgentServer
         from maa.toolkit import Toolkit
 
+        # Android bundle: opencv-python 没有 cp313 的平台轮子，用 numpy 垫片顶上；
+        # 桌面端不把它放进 sys.path，继续用已安装的 cv2。
+        if os.environ.get("MAAFW_BINARY_PATH"):
+            android_shim = os.path.join(current_script_dir, "android_shim")
+            if android_shim not in sys.path:
+                sys.path.insert(0, android_shim)
+
         import agent_allfile
 
         Toolkit.init_option("./")
@@ -399,11 +406,16 @@ def main():
     current_version = read_interface_version()
     is_dev_mode = current_version == "DEBUG"
 
+    # Android bundle (MaaFwApp): dependencies are baked into the agent runtime.
+    # Never create a venv or run pip there.
+    android_bundle = bool(os.environ.get("MAAFW_BINARY_PATH"))
+
     # 如果是Linux系统或开发模式，启动虚拟环境
-    if sys.platform.startswith("linux") or is_dev_mode:
+    if not android_bundle and (sys.platform.startswith("linux") or is_dev_mode):
         ensure_venv_and_relaunch_if_needed()
 
-    check_and_install_dependencies()
+    if not android_bundle:
+        check_and_install_dependencies()
 
     if is_dev_mode:
         os.chdir(Path("./assets"))

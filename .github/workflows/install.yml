@@ -277,6 +277,14 @@ jobs:
           name: MaaGumballs-macos-${{ matrix.arch }}
           path: "install"
 
+  android:
+    if: ${{ needs.meta.outputs.is_release == 'true' }}
+    needs: meta
+    uses: ./.github/workflows/android-build.yml
+    with:
+      assemble: release
+    secrets: inherit
+
   changelog:
     name: Generate changelog
     runs-on: ubuntu-latest
@@ -300,7 +308,7 @@ jobs:
 
   release:
     if: ${{ needs.meta.outputs.is_release == 'true' }}
-    needs: [meta, windows, linux, macos, changelog]
+    needs: [meta, windows, linux, macos, android, changelog]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -311,6 +319,11 @@ jobs:
         run: |
           cd assets
           for f in *; do
+            if [[ $f == *"android"* ]]; then
+              echo "Android artifact: $f"
+              cp -v $f/*.apk .
+              continue
+            fi
             if [[ $f == *"win"* ]]; then
               (cd $f && zip -r ../$f-${{ needs.meta.outputs.tag }}.zip .)
             else
