@@ -331,12 +331,13 @@
                 "是否启用名导心得",
                 "目标出图楼层",
                 "目标大地数量",
-                "开启自动拾取",
                 "魔法系冈布奥选择",
                 "结算方式",
                 "是否启用手记开启恶魔系称号",
-                "大地不足时提前出图"
-            ],
+"是否启用手记开启时光称号",
+"以下选项慎选",
+"已使用大地数量",
+"大地不足时提前出图"            ],
             "pipeline_override": {
                 "Select_WorldTree_InputBox_Text": {
                     "input_text": "仿生人"
@@ -1138,6 +1139,34 @@
                 }
             ]
         },
+        "已使用大地数量": {
+            "cases": [
+                {
+                    "name": "0",
+                    "pipeline_override": {
+                        "Mars_Used_Earthgate_Setting": {
+                            "expected": "0"
+                        }
+                    }
+                },
+                {
+                    "name": "1",
+                    "pipeline_override": {
+                        "Mars_Used_Earthgate_Setting": {
+                            "expected": "1"
+                        }
+                    }
+                },
+                {
+                    "name": "2",
+                    "pipeline_override": {
+                        "Mars_Used_Earthgate_Setting": {
+                            "expected": "2"
+                        }
+                    }
+                }
+            ]
+        },
         "是否启用手记开启恶魔系称号": {
             "type": "switch",
             "cases": [
@@ -1153,6 +1182,27 @@
                     "name": "Yes",
                     "pipeline_override": {
                         "Mars_Astrological_Title_Setting": {
+                            "expected": "true"
+                        }
+                    }
+                }
+            ]
+        },
+        "是否启用手记开启时光称号": {
+            "type": "switch",
+            "cases": [
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "Mars_Time_Title_Setting": {
+                            "expected": "false"
+                        }
+                    }
+                },
+                {
+                    "name": "Yes",
+                    "pipeline_override": {
+                        "Mars_Time_Title_Setting": {
                             "expected": "true"
                         }
                     }
@@ -1204,6 +1254,18 @@
                     "pipeline_override": {
                         "Mars_Director_Title_Setting": {
                             "expected": "true"
+                        }
+                    }
+                }
+            ]
+        },
+        "以下选项慎选": {
+            "cases": [
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "Mars_Careful_Setting": {
+                            "expected": "全新进图记得改回正确值！"
                         }
                     }
                 }
