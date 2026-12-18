@@ -3,6 +3,7 @@ from utils import logger, send_message
 from plyer import notification
 
 import math
+import os
 import re
 import time
 from functools import wraps
@@ -34,7 +35,28 @@ EquipmentType: dict = {
 }
 
 
-def send_alert(title, message):
+def send_alert(title, message, context=None):
+    # MaaFwApp/Android（MAAFW_BINARY_PATH 环境变量）：用 MaaFramework 的 focus 消息发系统通知
+    # （Notify_User 节点声明 display: notification）；桌面端继续走系统通知库，不受影响。
+    if context is not None and os.environ.get("MAAFW_BINARY_PATH"):
+        try:
+            content = f"{title}：{message}" if title else str(message)
+            context.run_task(
+                "Notify_User",
+                pipeline_override={
+                    "Notify_User": {
+                        "focus": {
+                            "Node.Action.Succeeded": {
+                                "content": content,
+                                "display": ["notification", "toast", "log"],
+                            }
+                        }
+                    }
+                },
+            )
+            return
+        except Exception as e:
+            logger.error(f"focus 通知发送失败：{str(e)}")
     try:
         notification.notify(
             title=title, message=message, app_name="MaaGumballs", timeout=10
@@ -708,6 +730,26 @@ def checkBuffStatus(buffName: str, context: Context):
     return False
 
 
+def handle_reconnect(context: Context) -> bool:
+    """检测到网络断线弹窗(无法连接冈布奥世界/重新连接)就点击重新连接；返回是否处理过"""
+    try:
+        image = context.tasker.controller.post_screencap().wait().get()
+        detail = context.run_recognition("Reconnect", image)
+    except Exception as e:
+        logger.warning(f"重连弹窗检测异常: {e}")
+        return False
+    if detail is not None and detail.hit:
+        logger.info("检测到网络断线弹窗，点击重新连接")
+        try:
+            context.run_task("Reconnect")
+        except Exception as e:
+            logger.warning(f"点击重新连接失败: {e}")
+            return False
+        time.sleep(1)
+        return True
+    return False
+
+
 def checkGumballsStatusV2(context: Context):
     """检查当前战斗中的Gumball角色状态信息
 
@@ -750,6 +792,7 @@ def checkGumballsStatusV2(context: Context):
             if reco_detail := context.run_recognition("Fight_CheckStatusText", image):
                 if not reco_detail.hit:
                     logger.warning("状态识别失败，等待一秒再次识别")
+                    handle_reconnect(context)
                     time.sleep(1)
                     context.run_task("Fight_OpenStatusPanel")
                     continue
@@ -772,6 +815,7 @@ def checkGumballsStatusV2(context: Context):
                 # logger.info(status)
             else:
                 logger.warning("状态识别失败，等待一秒再次识别")
+                handle_reconnect(context)
                 time.sleep(1)
                 context.run_task("Fight_OpenStatusPanel")
     except Exception as e:

@@ -1,0 +1,50 @@
+﻿name: Build Android APK
+
+# Android 侧出包：
+# - push / PR 改到 Android 相关路径时自动出 debug APK 工件（不建 Release）
+# - 手动 dispatch 可选 debug / release（release 出 APK 工件、不发布；缺 KEYSTORE_BASE64 时为未签名包）
+# - 正式发布：install.yml 的 release 流程在 v* tag 上一起调 android-build.yml，和桌面包一起进 Release
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "Android/**"
+      - "assets/**"
+      - "agent/**"
+      - "requirements.txt"
+      - "tools/android/**"
+      - ".github/workflows/android.yml"
+      - ".github/workflows/android-build.yml"
+  pull_request:
+    paths:
+      - "Android/**"
+      - "assets/**"
+      - "agent/**"
+      - "requirements.txt"
+      - "tools/android/**"
+      - ".github/workflows/android.yml"
+      - ".github/workflows/android-build.yml"
+  workflow_dispatch:
+    inputs:
+      assemble:
+        description: "debug 或 release（release 出 APK 工件、不发布；缺 KEYSTORE_BASE64 时为未签名包）"
+        type: choice
+        options:
+          - debug
+          - release
+        default: debug
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    uses: ./.github/workflows/android-build.yml
+    with:
+      assemble: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.assemble || 'debug' }}
+    secrets: inherit

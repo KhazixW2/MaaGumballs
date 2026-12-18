@@ -1,0 +1,49 @@
+﻿# Android 打包配方（相对路径相对本文件，即 Android/）
+#
+# 资源先由 tools/android/stage.py 摊平到 Android/stage：
+#   stage/interface.json  stage/resource  stage/table  stage/agent
+# 与桌面端 tools/install.py 安装出来的布局一致（仓库里 interface.json 在 assets/、agent/ 在根目录，直接指仓库根会有两层目录）。
+
+assets: stage
+
+include:
+  - interface.json
+  - resource/**
+  - table/**
+  - agent/**
+
+exclude:
+  - '**/__pycache__/**'
+  - '**/*.pyc'
+  - '.venv/**'
+
+agent:
+  sourceDir: agent-dist
+  abi: [arm64-v8a]
+  runtimes:
+    - location: bundle
+      executable: bin/python3
+      name: py-agent
+      args: [-u, agent/main.py]
+      env:
+        PYTHONHOME: "{bundle}/prefix"
+        PYTHONPATH: "{bundle}/site-packages/pure.zip:{bundle}/site-packages"
+        LD_LIBRARY_PATH: "{bundle}/site-packages/chaquopy/lib:{bundle}/prefix/lib:{nativeLibs}"
+        MAAFW_BINARY_PATH: "{nativeLibs}"
+
+# 不思议迷宫竖屏 16:9：1080x1920@480 推荐，720x1280@320 最低
+display:
+  foreground: true
+  presets:
+    - label: 1080x1920
+      width: 1080
+      height: 1920
+      dpi: 480
+    - label: 720x1280
+      width: 720
+      height: 1280
+      dpi: 320
+
+app:
+  id: maagumballs
+  label: MaaGumballs

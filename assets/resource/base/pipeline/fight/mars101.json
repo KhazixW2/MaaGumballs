@@ -1013,10 +1013,10 @@
         "template": "fight/Mars/恶魔系称号.png",
         "action": "Click",
         "roi": [
-            116,
-            661,
-            487,
-            153
+            54,
+            639,
+            625,
+            330
         ],
         "post_delay": 500,
         "timeout": 3000,
@@ -1095,5 +1095,9 @@
     "Mars_Director_Title_Setting": {
         "recognition": "OCR",
         "expected": "false"
+    },
+    "Mars_Earthgate_Shortage_Setting": {
+        "recognition": "OCR",
+        "expected": "true"
     }
 }

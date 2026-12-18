@@ -68,10 +68,13 @@ class Mars101(CustomAction):
                 fightUtils.findItem("阿瑞斯的手记", True, context, threshold=0.8)
             time.sleep(1)
 
-            if context.run_recognition(
+            reference = context.run_recognition(
                 "Mars_GetDemonTitle_Confirm",
                 context.tasker.controller.post_screencap().wait().get(),
-            ).hit:
+            )
+            # 原版这里写的是 .hit，但 pipeline 里没有 Mars_GetDemonTitle_Confirm 节点，
+            # run_recognition 会返回 None，直接 AttributeError 把整局带崩。缺失时走 _2。
+            if reference is not None and reference.hit:
                 taskdetail = context.run_task("Mars_GetDemonTitle_Confirm")
             else:
                 taskdetail = context.run_task("Mars_GetDemonTitle_Confirm_2")
@@ -111,7 +114,7 @@ class Mars101(CustomAction):
             context.run_task("Fight_ReturnMainWindow")
 
         # 限定【时光】称号
-        if self.mars.time_title_para :
+        if self.time_title_para:
             fightUtils.title_learn("时光", 1, "时光旅者", 3, context)
             context.run_task("Fight_ReturnMainWindow")
             
@@ -392,12 +395,18 @@ class Mars101(CustomAction):
                 fightUtils.openBagAndUseItem("小恶魔", True, context)
                 self.useDemon += 1
             if (
-                self.target_earthgate_para == 2
+                self.earthgate_shortage_exit_para
+                and self.target_earthgate_para == 2
                 and self.useEarthGate < self.target_earthgate_para
                 and self.layers >= 100
                 and self.target_leave_layer_para >= 129
             ):
-                # 把当前的大地次数记作目标大地次数，不要尝试大地，提前出图
+                # 原版逻辑：大地凑不齐就把当前大地次数记作目标，提前到 119 出图；
+                # 关掉任务选项「大地不足时提前出图」后不再改目标楼层
+                logger.info(
+                    f"大地次数不足(已用 {self.useEarthGate}/{self.target_earthgate_para})，"
+                    f"提前出图：目标楼层 {self.target_leave_layer_para} → 119"
+                )
                 self.target_earthgate_para = self.useEarthGate
                 self.target_leave_layer_para = 119
         with fightUtils.timing_section("post.reward"):
@@ -590,6 +599,11 @@ class Mars101(CustomAction):
                 "param"
             ]["expected"][0]
         ).lower() == "true"
+        self.earthgate_shortage_exit_para = (
+            context.get_node_data("Mars_Earthgate_Shortage_Setting")["recognition"][
+                "param"
+            ]["expected"][0]
+        ).lower() == "true"
         self.director_para = (
             context.get_node_data("Mars_Director_Title_Setting")["recognition"][
                 "param"
@@ -612,6 +626,9 @@ class Mars101(CustomAction):
             if context.tasker.stopping:
                 logger.info("检测到停止任务, 开始退出agent")
                 return CustomAction.RunResult(success=False)
+
+            # 网络不稳时游戏会弹「无法连接冈布奥世界 / 重新连接」弹窗，每层开头先处理一下
+            fightUtils.handle_reconnect(context)
 
             if self.handle_respawn_event(context):
                 continue
@@ -656,6 +673,11 @@ class Mars101(CustomAction):
             send_message(
                 "MaaGB",
                 f"当前到达{self.layers}层，已暂离保存，请冒险者大人快来结算吧~",
+            )
+            fightUtils.send_alert(
+                "玛尔斯暂离",
+                f"当前到达{self.layers}层，已暂离保存，请冒险者大人快来结算吧~",
+                context,
             )
         else:
             context.run_task("Fight_LeaveMaze")

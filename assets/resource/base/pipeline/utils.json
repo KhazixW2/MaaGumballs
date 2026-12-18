@@ -65,11 +65,41 @@
         ],
         "expected": [
             "确定",
-            "确认"
+            "确认",
+            "重新连接"
         ],
         "action": "Click",
         "post_delay": 500,
         "timeout": 1000
+    },
+    "Reconnect": {
+        "recognition": "OCR",
+        "expected": [
+            "重新连接"
+        ],
+        "roi": [
+            31,
+            186,
+            662,
+            872
+        ],
+        "action": "Click",
+        "post_delay": 3000,
+        "timeout": 2000
+    },
+    "Notify_User": {
+        "recognition": "DirectHit",
+        "action": "DoNothing",
+        "focus": {
+            "Node.Action.Succeeded": {
+                "content": "通知",
+                "display": [
+                    "notification",
+                    "toast",
+                    "log"
+                ]
+            }
+        }
     },
     "ConfirmButton": {
         "recognition": "OCR",
@@ -81,7 +111,8 @@
         ],
         "expected": [
             "确定",
-            "确认"
+            "确认",
+            "重新连接"
         ],
         "action": "Click",
         "post_delay": 1000,
