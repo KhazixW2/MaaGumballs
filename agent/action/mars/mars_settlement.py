@@ -59,6 +59,15 @@ class MarsSettlementManager:
                 for _ in range(6):
                     context.run_task("Mars_Director_ATK_Confirm")
                 context.run_task("Fight_ReturnMainWindow")
+            # 限定【时光】称号
+            if self.mars.time_title_para:
+                fightUtils.title_learn("时光", 4, "时间魔术师", 3, context)
+                fightUtils.title_learn("时光", 5, "纪元史官", 1, context)
+                fightUtils.title_learn_branch("时光", 5, "攻击强化", 3, context)
+                fightUtils.title_learn_branch("时光", 5, "魔力强化", 3, context)
+                fightUtils.title_learn_branch("时光", 5, "生命强化", 3, context)
+                context.run_task("Fight_ReturnMainWindow")
+                
             # 压血相关
             # 先关闭魔法助手
             if self.mars.isUseMagicAssist:
