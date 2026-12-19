@@ -95,6 +95,10 @@ def stage_ocr_ncnn(ocr_dst: Path, ncnn_src: Path) -> list[str]:
                 "换了 OCR 模型就用 tools/android/convert_ocr_ncnn.py --source <新的 onnx 目录> 重新转换"
             )
 
+    # keys.txt 两套后端共用，不记在 manifest 里（文本文件，换行符随检出的平台变化），只查它在不在
+    if not (ocr_dst / "keys.txt").is_file():
+        raise SystemExit(f"[stage] OCR 目录里缺少 keys.txt：{ocr_dst}")
+
     copied = []
     for name in NCNN_REQUIRED_FILES + NCNN_OPTIONAL_FILES:
         if (ncnn_src / name).is_file():

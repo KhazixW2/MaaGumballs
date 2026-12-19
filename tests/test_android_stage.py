@@ -136,6 +136,20 @@ def test_stage_ocr_ncnn_fails_when_the_onnx_models_are_not_the_ones_ncnn_came_fr
     )
 
 
+def test_stage_ocr_ncnn_fails_when_the_keys_file_is_missing(tmp_path: Path) -> None:
+    stage = load_stage()
+    source = write_ncnn_source(tmp_path)
+    ocr_dir = tmp_path / "model" / "ocr"
+    write_onnx_models(ocr_dir)
+    (ocr_dir / "keys.txt").unlink()
+
+    # keys.txt 两套后端共用：没有它，onnx 和 ncnn 都解不出字
+    with pytest.raises(SystemExit, match="keys.txt"):
+        stage.stage_ocr_ncnn(ocr_dir, source)
+
+    assert sorted(p.name for p in ocr_dir.iterdir()) == ["det.onnx", "rec.onnx"]
+
+
 def test_read_ncnn_manifest_fails_when_the_manifest_is_missing(tmp_path: Path) -> None:
     stage = load_stage()
     source = tmp_path / "ocr_ncnn"
