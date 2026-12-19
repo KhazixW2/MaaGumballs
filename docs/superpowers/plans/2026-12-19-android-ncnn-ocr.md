@@ -120,6 +120,6 @@
 
 - [x] 两个仓库本地提交（2026-12-19）：本仓库分支 `perf/android-ncnn-ocr` 三个提交；外壳分支 `feat/ncnn-inference` 两个提交
 - [x] 推送并开 PR（2026-12-19）：外壳经 KhazixW2 名下的 fork 推送，向 `Darknessbeer/MaaFwApp` 的 `android-shell` 开 PR；本仓库向 `main` 开草稿 PR
-- [ ] 外壳 PR 合并后，本仓库把 `Android/MaaFwApp` 指到新提交，再把草稿 PR 转为正式
+- [x] 外壳 PR 合并后（`android-shell` 现为 `139a391`），本仓库把 `Android/MaaFwApp` 指到新提交，Android debug 包构建通过，草稿 PR 已转为正式
 
 外壳 PR 必须先合并：在那之前把本仓库合进主线不会启用 NCNN，而且旧外壳配 v6 框架时停止任务的状态处理有问题。
