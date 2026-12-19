@@ -60,6 +60,7 @@ jobs:
           python-version: "3.13"
 
       # 摊平 PI 资源：assets/interface.json + assets/resource + assets/table + agent → Android/stage
+      # OCR 目录同时放 onnx 与 ncnn 两套模型（assets/ocr_ncnn），缺 ncnn 文件时这一步直接失败
       - name: Stage PI assets
         run: python tools/android/stage.py --version "${GITHUB_REF_NAME:-ci}"
 
@@ -160,7 +161,8 @@ jobs:
         env:
           APK: Android/MaaFwApp/app/build/outputs/apk/release/MaaGumballs-android-arm64-v8a-${{ steps.rename.outputs.tag }}.apk
         run: |
-          LIBS="libMaaFramework.so libMaaUtils.so libMaaAndroidNativeControlUnit.so libMaaAgentServer.so"
+          # v5.15 起 libMaaFramework.so 依赖 libncnn.so（NCNN 推理），v6.0 起还依赖 libMaaControlUnit.so
+          LIBS="libMaaFramework.so libMaaUtils.so libMaaControlUnit.so libncnn.so libMaaAndroidNativeControlUnit.so libMaaAgentServer.so"
           entries=$(unzip -Z1 "$APK")
           for lib in $LIBS; do
             if ! grep -Fxq "lib/arm64-v8a/$lib" <<< "$entries"; then
