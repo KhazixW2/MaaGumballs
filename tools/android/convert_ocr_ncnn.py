@@ -15,6 +15,7 @@ pnnx 可执行文件从 https://github.com/pnnx/pnnx/releases 下载，版本必
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
@@ -31,6 +32,11 @@ DEFAULT_SOURCE = ROOT / "assets" / "MaaCommonAssets" / "OCR" / "ppocr_v4" / "zh_
 DEFAULT_OUT = ROOT / "assets" / "ocr_ncnn" / "ppocr_v4" / "zh_cn"
 
 MODELS = ("det", "rec")
+
+# 来源记录：打包时（tools/android/stage.py）用它核对 OCR 目录里的 onnx 就是转出这套 ncnn 的那一套。
+# 只记 onnx：keys.txt 是文本文件，换行符会随检出的平台变化
+MANIFEST_NAME = "manifest.json"
+SOURCE_MODEL_FILES = ("det.onnx", "rec.onnx")
 
 # ncnn 参数文件首行的魔数
 NCNN_PARAM_MAGIC = "7767517"
@@ -65,6 +71,34 @@ def validate_ncnn_param(text: str, name: str) -> None:
 def write_fp16_sidecar(path: Path) -> None:
     """写 det.ncnn.json / rec.ncnn.json，让 MaaFramework 用 fp16 加载这个模型。"""
     path.write_text(json.dumps(FP16_SIDECAR, indent=4) + "\n", encoding="utf-8")
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as model:
+        for chunk in iter(lambda: model.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_manifest(path: Path, source: Path) -> None:
+    """写下 pnnx 版本和来源 onnx 的 sha256。"""
+    manifest = {
+        "pnnx_version": PNNX_VERSION,
+        "source": {name: sha256_of(source / name) for name in SOURCE_MODEL_FILES},
+    }
+    path.write_text(json.dumps(manifest, indent=4) + "\n", encoding="utf-8")
+
+
+def prepare_pnnx(pnnx: str | Path) -> Path:
+    """把 --pnnx 解析成绝对路径并确认它在。
+
+    转换是在临时目录里跑的，相对路径到那儿就找不到了。
+    """
+    resolved = Path(pnnx).expanduser().resolve()
+    if not resolved.is_file():
+        raise SystemExit(f"[convert] 找不到 pnnx：{pnnx}")
+    return resolved
 
 
 def unverified_pnnx_version_warning(pnnx: Path) -> str | None:
@@ -113,10 +147,14 @@ def convert_model(pnnx: Path, onnx: Path, workdir: Path) -> tuple[Path, Path]:
 
 
 def convert_ocr_models(pnnx: Path, source: Path, out: Path) -> list[Path]:
-    """转换 det、rec 两个模型，连同 fp16 sidecar 写到 out；返回写出的文件。"""
-    written: list[Path] = []
+    """转换 det、rec 两个模型，连同 fp16 sidecar 和来源记录一起写到 out；返回写出的文件。
+
+    整组都转成功后才落盘：转到一半失败时，out 里留着的是上一套完整的模型，不会一半新一半旧。
+    """
     with tempfile.TemporaryDirectory(prefix="ocr2ncnn-") as tmp:
         workdir = Path(tmp)
+        pending = workdir / "out"
+        pending.mkdir()
         for stem in MODELS:
             onnx = source / f"{stem}.onnx"
             if not onnx.is_file():
@@ -124,13 +162,16 @@ def convert_ocr_models(pnnx: Path, source: Path, out: Path) -> list[Path]:
             param, bin_file = convert_model(pnnx, onnx, workdir)
             validate_ncnn_param(param.read_text(encoding="utf-8"), param.name)
 
-            out.mkdir(parents=True, exist_ok=True)
             for path in (param, bin_file):
-                shutil.copy2(path, out / path.name)
-                written.append(out / path.name)
-            sidecar = out / f"{stem}.ncnn.json"
-            write_fp16_sidecar(sidecar)
-            written.append(sidecar)
+                shutil.copy2(path, pending / path.name)
+            write_fp16_sidecar(pending / f"{stem}.ncnn.json")
+        write_manifest(pending / MANIFEST_NAME, source)
+
+        out.mkdir(parents=True, exist_ok=True)
+        written = []
+        for path in sorted(pending.iterdir()):
+            shutil.copy2(path, out / path.name)
+            written.append(out / path.name)
     return written
 
 
@@ -147,9 +188,7 @@ def main() -> int:
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="产物目录")
     args = parser.parse_args()
 
-    pnnx = Path(args.pnnx)
-    if not pnnx.is_file():
-        raise SystemExit(f"[convert] 找不到 pnnx：{pnnx}")
+    pnnx = prepare_pnnx(Path(args.pnnx))
     warning = unverified_pnnx_version_warning(pnnx)
     if warning:
         print(warning)
