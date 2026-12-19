@@ -1,0 +1,7 @@
+{
+    "pnnx_version": "20261020",
+    "source": {
+        "det.onnx": "767e663dded50813dca0abc9a49859e345e0f74a48b387661188f096a9211d74",
+        "rec.onnx": "da4815ea386ee8083be319da8d20e70f4fdb0b6404ba0d2da7f675831e1b37fa"
+    }
+}
