@@ -1,0 +1,3 @@
+# ncnn 模型文件要逐字节稳定，不随平台的换行设置变化：参数文件固定 LF，权重按二进制处理
+*.ncnn.param text eol=lf
+*.ncnn.bin binary
