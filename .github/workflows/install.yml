@@ -19,7 +19,7 @@ on:
 
 # 环境变量定义，用于统一管理依赖版本
 env:
-  MFA_AVALONIA_VERSION: "v2.16.4"
+  MFA_AVALONIA_VERSION: "v2.16.6"
   MAA_FRAMEWORK_VERSION: "v6.0.0"
 
 permissions:
