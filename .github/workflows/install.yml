@@ -140,7 +140,7 @@ jobs:
 
   linux:
     needs: meta
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       matrix:
         arch: [aarch64, x86_64]
@@ -204,7 +204,7 @@ jobs:
 
   macos:
     needs: meta
-    runs-on: macos-latest
+    runs-on: ${{ matrix.arch == 'x86_64' && 'macos-15-intel' || 'macos-latest' }}
     strategy:
       matrix:
         arch: [aarch64, x86_64]
