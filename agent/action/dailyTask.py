@@ -1,4 +1,3 @@
-from nt import pipe
 from maa.agent.agent_server import AgentServer
 from maa.context import Context
 from maa.custom_action import CustomAction

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+import platform
 import sys
 import json
 import subprocess
@@ -31,28 +32,6 @@ VENV_DIR = Path(project_root_dir) / VENV_NAME
 ### 虚拟环境相关 ###
 
 
-def _is_running_in_our_venv():
-    """检查脚本是否在此脚本管理的特定venv中运行。"""
-    current_python = Path(sys.executable).resolve()
-
-    logger.debug(f"当前Python解释器: {current_python}")
-
-    if sys.platform.startswith("win"):
-        # Windows: 如果在虚拟环境中，Python应该在 Scripts 目录下
-        if current_python.parent.name == "Scripts":
-            return True
-        else:
-            logger.debug("当前不在目标虚拟环境中")
-            return False
-    else:
-        # Linux/Unix: 如果在虚拟环境中，Python应该在 bin 目录下
-        if current_python.parent.name == "bin":
-            return True
-        else:
-            logger.debug("当前不在目标虚拟环境中")
-            return False
-
-
 def ensure_venv_and_relaunch_if_needed():
     """
     确保venv存在，并且如果尚未在脚本管理的venv中运行，
@@ -60,8 +39,9 @@ def ensure_venv_and_relaunch_if_needed():
     """
     logger.info(f"检测到系统: {sys.platform}。当前Python解释器: {sys.executable}")
 
-    if _is_running_in_our_venv():
-        logger.info(f"已在目标虚拟环境 ({VENV_DIR}) 中运行。")
+    # 允许开发者已有的虚拟环境，避免把 /usr/bin/python3 误判为 venv。
+    if sys.prefix != sys.base_prefix:
+        logger.info(f"已在虚拟环境 ({sys.prefix}) 中运行。")
         return
 
     if not VENV_DIR.exists():
@@ -336,8 +316,45 @@ def check_and_install_dependencies():
 ### 核心业务 ###
 
 
-def agent(is_dev_mode=False):
+def use_bundled_maafw(root: Path):
+    """覆盖升级后，使用发布包中配套的 Python 绑定和原生 AgentServer。"""
+    target = {
+        "win32": ("win", "MaaAgentServer.dll"),
+        "linux": ("linux", "libMaaAgentServer.so"),
+        "darwin": ("osx", "libMaaAgentServer.dylib"),
+    }.get(sys.platform)
+    requirements = root / "requirements.txt"
+    if not target or not requirements.is_file():
+        return
+
+    # MFAAvalonia 启动时会清理根目录中的重复库，MaaPiCli 则直接使用根目录。
+    system, library = target
+    arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+    native = root / "runtimes" / f"{system}-{arch}" / "native"
+    if not (native / library).is_file():
+        native = root
+    if not (native / library).is_file():
+        return
+
+    # deps 可能同时保留多个版本。只从锁定版本的 wheel 导入纯 Python 模块，
+    # 原生库由 MaaFw 从发布目录加载，避免旧 site-packages 使用不同的通信协议。
+    for line in requirements.read_text(encoding="utf-8").splitlines():
+        name, _, version = line.strip().partition("==")
+        if name.lower() != "maafw" or not version:
+            continue
+        wheel = next((root / "deps").glob(f"maafw-{version}-*.whl"), None)
+        if wheel:
+            os.environ["MAAFW_BINARY_PATH"] = str(native)
+            sys.path.insert(0, str(wheel))
+            logger.info(f"使用随包 MaaFramework: {wheel.name}")
+        return
+
+
+def agent(socket_id: str, is_dev_mode=False):
     try:
+        if not is_dev_mode:
+            use_bundled_maafw(Path(project_root_dir))
+
         # 清理模块缓存
         utils_modules = [
             name for name in list(sys.modules.keys()) if name.startswith("utils")
@@ -363,28 +380,27 @@ def agent(is_dev_mode=False):
             logger.info("开发模式：日志等级已设置为DEBUG")
 
         from maa.agent.agent_server import AgentServer
-        from maa.toolkit import Toolkit
+        from maa.library import Library
+        from maa.tasker import Tasker
 
         import agent_allfile
 
-        Toolkit.init_option("./")
-
-        socket_id = "default_socket_id"
-        if len(sys.argv) < 2:
-            # 使用默认的参数
-            logger.warning("缺少必要的 socket_id 参数")
-            logger.info(f"使用默认参数 socket_id: {socket_id}")
-        else:
-            socket_id = sys.argv[-1]
-
-        logger.info(f"socket_id: {socket_id}")
-        AgentServer.start_up(socket_id)
-        logger.info("AgentServer启动")
-        AgentServer.join()
-        AgentServer.shut_down()
+        Tasker.set_log_dir("./debug")
+        client_version = os.environ.get("PI_CLIENT_MAAFW_VERSION", "未知")
+        logger.info(
+            f"socket_id: {socket_id}，MaaFramework 客户端 {client_version}，"
+            f"AgentServer {Library.version()}"
+        )
+        if not AgentServer.start_up(socket_id):
+            raise RuntimeError(f"AgentServer 启动失败，socket_id: {socket_id}")
+        try:
+            logger.info("AgentServer 已启动，等待客户端请求")
+            AgentServer.join()
+        finally:
+            AgentServer.shut_down()
         logger.info("AgentServer关闭")
     except ImportError as e:
-        logger.error(f"导入模块失败: {e}")
+        logger.exception(f"导入模块失败: {e}")
         logger.error("考虑重新配置环境")
         sys.exit(1)
     except Exception as e:
@@ -396,6 +412,10 @@ def agent(is_dev_mode=False):
 
 
 def main():
+    if len(sys.argv) < 2 or not sys.argv[-1].strip():
+        logger.error("缺少 socket_id，请通过 MFAAvalonia 或 MaaPiCli 启动 Agent")
+        sys.exit(1)
+
     current_version = read_interface_version()
     is_dev_mode = current_version == "DEBUG"
 
@@ -409,7 +429,7 @@ def main():
         os.chdir(Path("./assets"))
         logger.info(f"set cwd: {os.getcwd()}")
 
-    agent(is_dev_mode=is_dev_mode)
+    agent(sys.argv[-1].strip(), is_dev_mode=is_dev_mode)
 
 
 if __name__ == "__main__":
