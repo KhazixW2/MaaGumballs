@@ -334,10 +334,11 @@
                 "魔法系冈布奥选择",
                 "结算方式",
                 "是否启用手记开启恶魔系称号",
-"是否启用手记开启时光称号",
-"以下选项慎选",
-"已使用大地数量",
-"大地不足时提前出图"            ],
+                "启用手记限时称号",
+                "以下选项慎选",
+                "已使用大地数量",
+                "大地不足时提前出图"
+            ],
             "pipeline_override": {
                 "Select_WorldTree_InputBox_Text": {
                     "input_text": "仿生人"
@@ -1188,22 +1189,22 @@
                 }
             ]
         },
-        "是否启用手记开启时光称号": {
-            "type": "switch",
+        "启用手记限时称号": {
+            "default_case": "不启用",
             "cases": [
                 {
-                    "name": "No",
+                    "name": "不启用",
                     "pipeline_override": {
                         "Mars_Time_Title_Setting": {
-                            "expected": "false"
+                            "expected": "不启用"
                         }
                     }
                 },
                 {
-                    "name": "Yes",
+                    "name": "时光",
                     "pipeline_override": {
                         "Mars_Time_Title_Setting": {
-                            "expected": "true"
+                            "expected": "时光"
                         }
                     }
                 }

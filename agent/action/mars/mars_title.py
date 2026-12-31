@@ -108,4 +108,7 @@ class MarsTitleManager:
 
             self.isTitle_L86 = True
             return True
+        elif self.mars.time_title_para != "不启用":
+            self.mars.Learn_SpecialTitle(context, self.mars.layers, "after")
+            return True
         return False

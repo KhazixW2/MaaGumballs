@@ -1,0 +1,53 @@
+{
+    "时光": {
+        "title_1": {
+            "title": "时光旅者",
+            "layer": 1,
+            "level": 1,
+            "count": 3,
+            "timing": "before",
+            "learned": false,
+            "branch": {}
+        },
+        "title_2": {
+            "title": "时序执事",
+            "layer": 1,
+            "level": 2,
+            "count": 3,
+            "timing": "before",
+            "learned": false,
+            "branch": {}
+        },
+        "title_3": {
+            "title": "时隙巡者",
+            "layer": 9,
+            "level": 3,
+            "count": 3,
+            "timing": "after",
+            "learned": false,
+            "branch": {}
+        },
+        "title_4": {
+            "title": "时间魔术师",
+            "layer": 1201,
+            "level": 4,
+            "count": 3,
+            "timing": "end",
+            "learned": false,
+            "branch": {}
+        },
+        "title_5": {
+            "title": "纪元史官",
+            "layer": 1201,
+            "level": 5,
+            "count": 1,
+            "timing": "end",
+            "learned": false,
+            "branch": {
+                "攻击强化": 3,
+                "魔力强化": 3,
+                "生命强化": 3
+            }
+        }
+    }
+}
