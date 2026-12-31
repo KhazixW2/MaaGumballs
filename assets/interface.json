@@ -1263,7 +1263,7 @@
         "以下选项慎选": {
             "cases": [
                 {
-                    "name": "No",
+                    "name": "全新进图记得改回正确值！",
                     "pipeline_override": {
                         "Mars_Careful_Setting": {
                             "expected": "全新进图记得改回正确值！"
