@@ -38,11 +38,6 @@ class MarsTitleManager:
             fightUtils.title_learn("冒险", 1, "寻宝者", 1, context)
             fightUtils.title_learn("冒险", 2, "勘探家", 1, context)
             fightUtils.title_learn("冒险", 3, "符文师", 4, context)
-
-            # 限定【时光】称号
-            if self.mars.time_title_para :
-                fightUtils.title_learn("时光", 2, "时序执事", 3, context)
-                fightUtils.title_learn("时光", 3, "时隙巡者", 3, context)
             
             context.run_task("Fight_ReturnMainWindow")
             self.isTitle_L10 = True
