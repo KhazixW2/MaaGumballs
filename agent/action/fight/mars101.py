@@ -3,6 +3,7 @@ from maa.agent.agent_server import AgentServer
 from maa.custom_action import CustomAction
 from maa.context import Context
 from utils import logger, send_message
+from utils.table_loader import get_table_path
 
 from action.fight.fightUtils import timing_decorator
 from action.fight import fightUtils
@@ -18,6 +19,9 @@ from action.mars.mars_settlement import MarsSettlementManager
 
 import time
 import json
+from pathlib import Path
+
+TITLE_FILE = get_table_path("special_title.json")
 
 
 @AgentServer.custom_action("Mars101")
@@ -34,6 +38,7 @@ class Mars101(CustomAction):
         self.isDeath = False
         self.useDemon = 0
         self.layers = 1
+        self.special_title_layers = []
 
     def initialize(self, context: Context):
         self.__init__()
@@ -113,10 +118,10 @@ class Mars101(CustomAction):
                 context.run_task("Mars_Director_ATK_Confirm")
             context.run_task("Fight_ReturnMainWindow")
 
-        # 限定【时光】称号
-        if self.time_title_para:
-            fightUtils.title_learn("时光", 1, "时光旅者", 3, context)
-            context.run_task("Fight_ReturnMainWindow")
+        # 限定称号
+        if self.time_title_para != "不启用":
+            self.Read_SpecialTitle_Config()
+            self.Learn_SpecialTitle(context, self.layers, "before")
             
         if self.used_earthgate_para:
             self.useEarthGate = self.used_earthgate_para
@@ -130,6 +135,54 @@ class Mars101(CustomAction):
         self.events_dispatcher = MarsEventDispatcher(self)
         self.settlement_manager = MarsSettlementManager(self)
         self.downstair_manager = FightDownstairManager(self)
+
+    def Read_SpecialTitle_Config(self):
+        """读取特殊称号配置"""
+        if not TITLE_FILE.exists():
+            logger.warning("未找到特殊称号配置文件，请检查配置文件！")
+            self.special_titles = {}
+        
+        try:
+            with open(TITLE_FILE, "r", encoding="utf-8") as f:
+                self.special_titles = json.load(f)
+                self.special_title = self.special_titles.get(self.time_title_para, None)
+                for key in self.special_title:
+                    self.special_title_layers.append(self.special_title[key]["layer"])
+                logger.info(f"读取特殊称号配置成功: {self.special_title}")
+        except Exception as e:
+            logger.error(f"读取特殊称号配置失败: {e}")
+            self.special_titles = {}
+
+    def Learn_SpecialTitle(self, context: Context, layer: int, timing: str):
+        """学习特殊称号"""
+        if layer in self.special_title_layers or timing == "end":
+            for key in self.special_title:
+                if (
+                    self.special_title[key]["layer"] == layer
+                    and self.special_title[key]["timing"] == timing
+                    and self.special_title[key]["learned"] == False
+                ):
+                    logger.info(f"key: {key}, layers: {layer}, timing: {timing}, 学习特殊称号: {self.special_title[key]['title']}")
+                    fightUtils.title_learn(
+                        self.time_title_para,
+                        self.special_title[key]["level"],
+                        self.special_title[key]["title"],
+                        self.special_title[key]["count"],
+                        context,
+                    )
+                    self.special_title[key]["learned"] = True # 标记为已学习，防止大地回去后再学一次
+                    if self.special_title[key]["branch"]:
+                        for branch_key in self.special_title[key]["branch"]:
+                            logger.info(f"学习特殊称号{self.special_title[key]['title']},分支: {branch_key}, 强化值: {self.special_title[key]['branch'][branch_key]}")
+                            fightUtils.title_learn_branch(
+                                self.time_title_para,
+                                self.special_title[key]["level"],
+                                branch_key,
+                                self.special_title[key]["branch"][branch_key],
+                                context,
+                            )
+        context.run_task("Fight_ReturnMainWindow")
+        return True
 
     def Check_CurrentLayers(self, context: Context):
         tempLayers = fightUtils.handle_currentlayer_event(context)
@@ -609,11 +662,9 @@ class Mars101(CustomAction):
                 "param"
             ]["expected"][0]
         ).lower() == "true"
-        self.time_title_para = (
-                    context.get_node_data("Mars_Time_Title_Setting")["recognition"][
-                        "param"
-                    ]["expected"][0]
-                ).lower() == "true"
+        self.time_title_para = context.get_node_data("Mars_Time_Title_Setting")["recognition"][
+                "param"
+            ]["expected"][0]
         self.manual_leave_para = context.get_node_data("Fight_ManualLeave")[
             "recognition"
         ]["param"]["expected"][0]
